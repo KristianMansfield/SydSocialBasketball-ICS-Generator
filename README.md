@@ -1,28 +1,72 @@
 # SydSocialBasketball-ICS-Generator
 
+Turn a [Sydney Social Basketball](https://sydneysocialbasketball.com.au) team page into an `.ics`
+calendar file you can import into any calendar app (Proton Calendar, Google, Apple, Outlook…).
+
 ## Features
-* Generate an ICS based on your team
+* One calendar event per game, with the court as the location and the round, competition and
+  result (once played) in the description.
+* Times are in Australia/Sydney time, with daylight saving handled.
+* Several teams at once, either as one file per team or merged into a single calendar.
+* Each game's UID is based on the team and round, so re-importing an updated file
+  (e.g. after a game time changes) updates the existing event instead of creating a duplicate.
 
-### Not Yet Implemented
-* Alert when your schedule changes
-* Generate an ICS based on your account
+### Not yet implemented
+* Hosting the calendar at a URL you can subscribe to
+* An alert when one of your game times changes
+* Finding your teams from your account
 
-## Installation and Running
-I've used pipenv but you can run it in venv if you'd like
+## Installation
+Requires Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
-1. `git clone git@github.com:KristianMansfield/SydSocialBasketball-ICS-Generator.git && cd SydSocialBasketball-ICS-Generator`
-1. `pipenv install`
-1. `pipenv run python3 main.py`
-1. Upload the generated ics file to your calendar app.
-
-Use the full url for the team you'd like to download the schedule for:
+```sh
+git clone git@github.com:KristianMansfield/SydSocialBasketball-ICS-Generator.git
+cd SydSocialBasketball-ICS-Generator
+uv sync
 ```
-$ pipenv run python3 ./main.py
-Enter the team URL: https://sydneysocialbasketball.com.au/team/short-kings-10/
+
+(Without uv: create a virtualenv and `pip install -e .`, then drop the `uv run` prefix below.)
+
+## Usage
+Pass the full URL of each team's page. The site gives every team a new page each season
+(e.g. `short-kings-12` → `short-kings-13`), so use the URL for the current season.
+
+```sh
+# One file per team, written to the current directory (short-kings.ics, fast-brakes.ics)
+uv run sydsocial-ics https://sydneysocialbasketball.com.au/team/short-kings-13/ \
+                     https://sydneysocialbasketball.com.au/team/fast-brakes-8/
+
+# All teams merged into one calendar
+uv run sydsocial-ics URL1 URL2 -o my-games.ics
+
+# With no URLs, you are prompted for one
+uv run sydsocial-ics
 ```
 
-## How It Works
-1. Prompt user for a team URL
-1. Download schedue for that team
-1. Convert to ICS & download
-1. User uploads to calendar app
+Options:
+
+| Option | Meaning |
+| --- | --- |
+| `-o FILE`, `--output FILE` | Write every team's games into one file |
+| `-d DIR`, `--output-dir DIR` | Directory for the per-team files (default: current directory) |
+| `--game-length MINUTES` | Length of each event (default: 45) |
+
+Then import the `.ics` file into your calendar app.
+
+## Project layout
+```
+src/sydsocial_ics/
+  scraper.py   fetch a team page and parse it into Team / Game objects
+  models.py    the Team and Game dataclasses (and stable event UIDs)
+  ical.py      build an icalendar.Calendar from one or more teams
+  cli.py       the sydsocial-ics command
+tests/         pytest suite, run against saved copies of real team pages
+```
+
+`fetch_team()` and `build_calendar()` are usable on their own, e.g. from a small web server
+that serves a subscribable calendar.
+
+## Development
+```sh
+uv run pytest
+```

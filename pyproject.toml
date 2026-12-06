@@ -1,0 +1,30 @@
+[project]
+name = "sydsocial-ics"
+version = "0.2.0"
+description = "Turn Sydney Social Basketball team schedules into iCalendar (.ics) files."
+readme = "README.md"
+license = "LicenseRef-Proprietary"
+license-files = ["LICENSE"]
+classifiers = [
+    # Makes PyPI reject an accidental upload.
+    "Private :: Do Not Upload",
+]
+requires-python = ">=3.10"
+dependencies = [
+    "beautifulsoup4>=4.12",
+    "icalendar>=6.1",
+    "requests>=2.31",
+]
+
+[project.scripts]
+sydsocial-ics = "sydsocial_ics.cli:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
