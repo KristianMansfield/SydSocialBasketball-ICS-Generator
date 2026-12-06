@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Sydney Social Basketball fixtures{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="site-header">
+    <a href="{{ url_for('web.index') }}" class="brand">🏀 Fixture calendar</a>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer class="site-footer">
+    An unofficial tool. Fixtures come from
+    <a href="https://sydneysocialbasketball.com.au">sydneysocialbasketball.com.au</a>;
+    check there if in doubt.
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

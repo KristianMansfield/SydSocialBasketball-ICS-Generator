@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<h1>Get your team's games in your calendar</h1>
+<p class="lede">
+  Paste the link to your team's page on Sydney Social Basketball. You can then download the
+  fixture, subscribe to it so your calendar keeps itself up to date, and get an email if a
+  game time changes.
+</p>
+
+<form method="get" action="{{ url_for('web.index') }}" class="card stack">
+  <label for="team">Team page link</label>
+  <input id="team" name="team" type="text" inputmode="url" required
+         value="{{ pasted or '' }}"
+         placeholder="https://sydneysocialbasketball.com.au/team/your-team/"
+         {% if error %}aria-invalid="true" aria-describedby="team-error"{% endif %}>
+  {% if error %}<p id="team-error" class="error">{{ error }}</p>{% endif %}
+  <button type="submit" class="button primary">Show fixture</button>
+</form>
+
+<p class="hint">
+  Find it by searching for your team on the league's site, e.g.
+  <code>https://sydneysocialbasketball.com.au/team/short-kings-13/</code>.
+  Each season has its own page, so use this season's link.
+</p>
+{% endblock %}

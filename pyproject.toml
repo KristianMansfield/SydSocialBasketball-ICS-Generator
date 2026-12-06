@@ -12,6 +12,7 @@ classifiers = [
 requires-python = ">=3.10"
 dependencies = [
     "beautifulsoup4>=4.12",
+    "flask>=3.0",
     "icalendar>=6.1",
     "requests>=2.31",
 ]

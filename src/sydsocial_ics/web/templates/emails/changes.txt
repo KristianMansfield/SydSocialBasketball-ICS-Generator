@@ -1,0 +1,16 @@
+Hi,
+
+The fixture for {{ team.name }} has changed:
+
+{% for change in changes %}
+  - {{ change.describe() }}
+{% endfor %}
+
+Full fixture: {{ team_page_url }}
+If you subscribed to the calendar, it will update on its own; if you imported
+a downloaded file, download it again from the page above.
+
+Please double-check on {{ team.url }} before you head to a game.
+
+--
+Stop these emails: {{ unsubscribe_url }}

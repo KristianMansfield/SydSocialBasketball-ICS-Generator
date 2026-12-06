@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}{{ team.name }} fixture{% endblock %}
+{% block content %}
+<h1>{{ team.name }}</h1>
+{% if team.competition %}<p class="lede">{{ team.competition }}</p>{% endif %}
+
+<section class="card stack" aria-labelledby="get-heading">
+  <h2 id="get-heading">Add to your calendar</h2>
+  <div class="actions">
+    <a id="download-link" class="button primary"
+       href="{{ url_for('web.calendar', slug=team.slug, download=1) }}" download>
+      Download .ics
+    </a>
+    <a class="button" href="{{ webcal_url }}">Subscribe in calendar app</a>
+  </div>
+  <p class="hint">
+    Subscribing keeps your calendar in step with the fixture. In Proton Calendar or Google
+    Calendar, choose “Add calendar from URL” and paste:
+  </p>
+  <div class="copy-row">
+    <input id="calendar-url" type="text" readonly value="{{ calendar_url }}"
+           aria-label="Calendar URL">
+    <button type="button" class="button" data-copy="#calendar-url">Copy</button>
+  </div>
+  <p class="hint">
+    <a href="{{ url_for('web.alerts_signup', slug=team.slug) }}" id="alerts-link">
+      Email me if the fixture changes</a>
+  </p>
+</section>
+
+<section aria-labelledby="upcoming-heading">
+  <h2 id="upcoming-heading">Upcoming games</h2>
+  {% if upcoming %}
+    {% with games=upcoming %}{% include "_games.html" %}{% endwith %}
+  {% else %}
+    <p>No upcoming games are listed yet.</p>
+  {% endif %}
+</section>
+
+{% if played %}
+<details>
+  <summary>Played games ({{ played|length }})</summary>
+  {% with games=played %}{% include "_games.html" %}{% endwith %}
+</details>
+{% endif %}
+
+<p class="hint">
+  <a href="{{ team.url }}">This team on sydneysocialbasketball.com.au</a>
+</p>
+
+<dialog id="alerts-dialog" aria-labelledby="alerts-dialog-heading">
+  <form method="post" action="{{ url_for('web.alerts_signup', slug=team.slug) }}" class="stack">
+    <h2 id="alerts-dialog-heading">Would you like me to tell you if the fixture changes?</h2>
+    <p>Game times sometimes move. I can email you when a {{ team.name }} game is added, cancelled or moved.</p>
+
+    <div class="actions" data-step="ask">
+      <button type="button" class="button primary" data-action="yes">Yes, tell me</button>
+      <button type="button" class="button" data-action="close">No thanks</button>
+    </div>
+
+    <div class="stack" data-step="email" hidden>
+      {% include "_email_fields.html" %}
+      <div class="actions">
+        <button type="submit" class="button primary">Email me about changes</button>
+        <button type="button" class="button" data-action="close">Cancel</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='team.js') }}" defer></script>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% set show_result = games|selectattr('result')|list|length > 0 %}
+<table class="games">
+  <thead>
+    <tr>
+      <th>Round</th><th>When</th><th>Opponent</th><th>Court</th>
+      {% if show_result %}<th>Result</th>{% endif %}
+    </tr>
+  </thead>
+  <tbody>
+  {% for game in games %}
+    <tr>
+      <td>{{ game.round }}</td>
+      <td>{{ game.start|when }}</td>
+      <td>{{ game.opponent }}</td>
+      <td>{{ game.court }}</td>
+      {% if show_result %}<td>{{ game.result or '' }}</td>{% endif %}
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>

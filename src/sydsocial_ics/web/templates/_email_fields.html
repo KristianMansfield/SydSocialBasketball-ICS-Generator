@@ -1,0 +1,14 @@
+<label for="email">Email address</label>
+<input id="email" name="email" type="email" autocomplete="email" required maxlength="254"
+       value="{{ email or '' }}"
+       {% if error %}aria-invalid="true" aria-describedby="email-error"{% endif %}>
+{% if error %}<p id="email-error" class="error">{{ error }}</p>{% endif %}
+{# Honeypot: hidden from people, but naive bots fill it in. #}
+<div class="honeypot" aria-hidden="true">
+  <label for="website">Leave this empty</label>
+  <input id="website" name="website" type="text" tabindex="-1" autocomplete="off">
+</div>
+<p class="hint">
+  I'll send one email to confirm. After that, you'll only hear from me when a game is added,
+  cancelled or moved. Every email has an unsubscribe link.
+</p>

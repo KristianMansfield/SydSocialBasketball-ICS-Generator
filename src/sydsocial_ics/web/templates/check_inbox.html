@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}Check your inbox{% endblock %}
+{% block content %}
+<h1>Check your inbox</h1>
+<p class="lede">
+  If that address isn't already signed up, a confirmation email is on its way. Click the
+  link in it to start getting alerts for {{ team.name }}.
+</p>
+<p class="hint">Nothing there after a few minutes? Check your spam folder.</p>
+<p><a href="{{ url_for('web.team', slug=team.slug) }}">Back to the fixture</a></p>
+{% endblock %}

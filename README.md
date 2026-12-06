@@ -10,10 +10,12 @@ calendar file you can import into any calendar app (Proton Calendar, Google, App
 * Several teams at once, either as one file per team or merged into a single calendar.
 * Each game's UID is based on the team and round, so re-importing an updated file
   (e.g. after a game time changes) updates the existing event instead of creating a duplicate.
+* A web app ([docs/web-app.md](docs/web-app.md)) where anyone can paste their team's link,
+  download or subscribe to the calendar, and sign up for an email when the fixture changes.
 
 ### Not yet implemented
-* Hosting the calendar at a URL you can subscribe to
-* An alert when one of your game times changes
+* Deploying the web app somewhere public (see [Deploying](docs/web-app.md#deploying))
+* Following a team from one season to the next
 * Finding your teams from your account
 
 ## Installation
@@ -53,18 +55,27 @@ Options:
 
 Then import the `.ics` file into your calendar app.
 
+## Web app
+```sh
+FLASK_SECRET_KEY=dev uv run flask --app sydsocial_ics.web run --debug
+```
+Then open <http://127.0.0.1:5000>. Emails are printed to the terminal until a mail server is
+configured. Configuration, deployment and how alerts work are in
+[docs/web-app.md](docs/web-app.md); the reasoning behind the design is in
+[docs/decisions.md](docs/decisions.md).
+
 ## Project layout
 ```
 src/sydsocial_ics/
   scraper.py   fetch a team page and parse it into Team / Game objects
-  models.py    the Team and Game dataclasses (and stable event UIDs)
+  models.py    the Team and Game dataclasses, their JSON form and stable per-game keys
   ical.py      build an icalendar.Calendar from one or more teams
+  changes.py   compare two versions of a fixture
   cli.py       the sydsocial-ics command
+  web/         the Flask web app
+docs/          web app guide and design decisions
 tests/         pytest suite, run against saved copies of real team pages
 ```
-
-`fetch_team()` and `build_calendar()` are usable on their own, e.g. from a small web server
-that serves a subscribable calendar.
 
 ## Development
 ```sh

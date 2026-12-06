@@ -1,0 +1,156 @@
+# Web app
+
+A small Flask app that lets anyone:
+
+1. paste their team's page link and see the fixture,
+2. download it as an `.ics` file, or subscribe to it by URL so their calendar stays up to
+   date,
+3. answer "Would you like me to tell you if the fixture changes?" and leave an email
+   address, to be emailed whenever a game is added, cancelled or moved.
+
+Why it is built this way is recorded in [decisions.md](decisions.md).
+
+## Running it locally
+
+```sh
+uv sync
+FLASK_SECRET_KEY=dev uv run flask --app sydsocial_ics.web run --debug
+```
+
+Open <http://127.0.0.1:5000>. With no mail server configured, emails (including the
+confirmation link) are printed to the terminal, so you can go through the whole sign-up
+flow without sending anything.
+
+To try change alerts locally, sign up and confirm, then run:
+
+```sh
+FLASK_SECRET_KEY=dev FLASK_PUBLIC_URL=http://127.0.0.1:5000 \
+  uv run flask --app sydsocial_ics.web check-fixtures
+```
+
+Use the same `FLASK_SECRET_KEY` for the server and the command, or the links in emails won't
+work.
+
+## How it fits together
+
+```
+src/sydsocial_ics/
+  scraper.py      fetch + parse a team page (shared with the CLI)
+  ical.py         build the .ics (shared with the CLI)
+  changes.py      diff two versions of a fixture, describe changes in words
+  models.py       Team / Game, their JSON form, and stable per-game keys
+  web/
+    __init__.py   create_app(): config, logging, URL converter, blueprint
+    views.py      the routes below
+    teams.py      get a team: SQLite cache first, then the site
+    alerts.py     sign-up rules, confirmation, `flask check-fixtures`
+    db.py         SQLite schema and every query
+    tokens.py     signed confirm/unsubscribe links
+    mail.py       SMTP sending (or logging, in development)
+    templates/    pages, plus emails/ for the plain-text emails
+    static/       style.css and team.js (the download prompt)
+```
+
+### Routes
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| GET | `/` | Paste a team link. `?team=<link>` redirects to the team page. |
+| GET | `/team/<slug>` | The fixture, download and subscribe buttons, and the alerts prompt |
+| GET | `/team/<slug>.ics` | The calendar feed. Calendar apps subscribe to this URL. `?download=1` sends it as a file download. |
+| GET, POST | `/team/<slug>/alerts` | The email sign-up form (also used when JavaScript is off) |
+| GET, POST | `/confirm/<token>` | GET asks "Yes, send me alerts?"; POST confirms |
+| GET, POST | `/unsubscribe/<token>` | GET asks; POST unsubscribes (also the one-click target for mail apps) |
+
+A slug is the last part of a team page URL, e.g. `short-kings-13`. Only
+`sydneysocialbasketball.com.au` team pages are ever fetched.
+
+### The "tell me if it changes" prompt
+
+On the team page, clicking **Download .ics** starts the download and then opens a dialog:
+"Would you like me to tell you if the fixture changes?" **Yes, tell me** shows an email
+field in the same dialog; **No thanks** closes it. The "Email me if the fixture changes"
+link opens the same dialog at the email step. Without JavaScript, that link goes to the
+standalone `/team/<slug>/alerts` page instead.
+
+### Email alerts, step by step
+
+1. Someone submits their email. A *pending* subscription is stored and a confirmation email
+   is sent. The page always says "Check your inbox", whether or not the address was already
+   signed up, so the form can't be used to find out who is subscribed.
+2. They open the link and press the button. The subscription is confirmed. If they are the
+   team's first confirmed subscriber, the current fixture is saved as the team's *baseline*.
+3. `flask check-fixtures` (run by cron) fetches each team that has confirmed subscribers and
+   compares it with the baseline. If a game that hasn't been played yet was added, removed
+   or moved (time, court or opponent), each confirmed subscriber gets one email listing the
+   changes. The fresh fixture becomes the new baseline.
+4. Every alert has an unsubscribe link and a `List-Unsubscribe` header. Unsubscribing
+   deletes the row.
+
+Limits on sign-ups: no second confirmation email for the same address and team within an
+hour, at most 5 confirmation emails per address per day, and a honeypot field for bots.
+
+### Data stored
+
+SQLite, at `instance/sydsocial.sqlite3` by default:
+
+- `teams`: the latest fetch of each team someone has viewed (a cache, reused for
+  `CACHE_MINUTES`), plus the baseline used for change alerts.
+- `subscriptions`: email, team slug, when it was created, when the confirmation was sent,
+  and when it was confirmed. Nothing else is stored about people.
+
+To see who is subscribed: `sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions"`.
+
+## Configuration
+
+Settings are environment variables prefixed with `FLASK_`:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `FLASK_SECRET_KEY` | (required) | Signs the links in emails. Use a long random value and keep it stable: changing it breaks links already sent. Generate one with `python -c 'import secrets; print(secrets.token_urlsafe(32))'`. |
+| `FLASK_PUBLIC_URL` | (request host) | The site's public address, e.g. `https://fixtures.example.com`. Used in email links and the subscribe URL. **Required** for `check-fixtures` and when running behind a proxy. |
+| `FLASK_DATABASE` | `instance/sydsocial.sqlite3` | SQLite file path |
+| `FLASK_CACHE_MINUTES` | `15` | How long a fetched team page is reused |
+| `FLASK_MAIL_SERVER` | (unset) | SMTP host. Unset means emails are logged, not sent. |
+| `FLASK_MAIL_PORT` | `587` | SMTP port |
+| `FLASK_MAIL_SECURITY` | `starttls` | `starttls`, `ssl` (usually port 465) or `none` |
+| `FLASK_MAIL_USERNAME` / `FLASK_MAIL_PASSWORD` | (unset) | SMTP login |
+| `FLASK_MAIL_FROM` | `Sydney Social fixtures <fixtures@localhost>` | The From address |
+
+## Deploying
+
+Not set up yet. What a deployment needs:
+
+1. **A public HTTPS address.** Proton Calendar, Google Calendar and others fetch subscribed
+   calendars from their own servers, so the feed must be reachable from the internet.
+2. **A WSGI server.** For example:
+   ```sh
+   uv run --with gunicorn gunicorn -w 2 -b 127.0.0.1:8000 'sydsocial_ics.web:create_app()'
+   ```
+   with a reverse proxy (Caddy, nginx) in front for HTTPS.
+3. **Persistent storage** for the SQLite file (and backups of it).
+4. **An SMTP account** to send from. Any provider works: a transactional email service
+   (Postmark, Mailgun, Amazon SES, Resend…) or your own mailbox's SMTP submission, if your
+   plan offers it. Set the `FLASK_MAIL_*` variables. Setting up SPF and DKIM for the From
+   domain keeps alerts out of spam folders.
+5. **A schedule for the change check**, e.g. every 30 minutes with cron:
+   ```cron
+   */30 * * * * cd /srv/sydsocial && . ./.env && uv run flask --app sydsocial_ics.web check-fixtures
+   ```
+
+## Known gaps and next steps
+
+- **Seasons.** Each season is a new team page (`short-kings-13` → `-14`), so feeds and alerts
+  stop at the end of a season, and people need to sign up again. A later version could spot
+  the next season's page and offer to move people over.
+- **No IP-based rate limiting.** The sign-up limits above are per address. Before going
+  public, add rate limiting at the reverse proxy or with Flask-Limiter.
+- **No CSRF tokens on forms.** A forged sign-up can at most trigger one confirmation email
+  (double opt-in), and unsubscribing needs a signed token. Revisit if logged-in features
+  are ever added.
+- **One team per feed.** A combined feed for several teams (e.g. everything you play in)
+  would be a natural addition; `build_calendar()` already supports it.
+- **A privacy note** saying what is stored and why should be on the site before it is
+  shared widely.
+- The download prompt (`team.js`) has not been exercised by automated browser tests. The
+  server side is covered by `tests/test_web.py`.

@@ -1,0 +1,13 @@
+Hi,
+
+Someone (hopefully you) asked to be emailed when the fixture for
+{{ team.name }} ({{ team.competition }}) changes.
+
+To start getting alerts, open this link and press the button:
+
+{{ confirm_url }}
+
+The link works for 7 days. If you didn't ask for this, ignore this email and
+you won't hear from us again.
+
+Fixture: {{ team_page_url }}

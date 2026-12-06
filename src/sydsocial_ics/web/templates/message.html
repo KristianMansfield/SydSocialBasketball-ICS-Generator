@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}{{ title }}{% endblock %}
+{% block content %}
+<h1>{{ title }}</h1>
+<p class="lede">{{ message }}</p>
+{% if button %}
+<form method="post" class="stack">
+  <button type="submit" class="button primary">{{ button }}</button>
+</form>
+{% endif %}
+{% if link %}<p><a href="{{ link[0] }}">{{ link[1] }}</a></p>{% endif %}
+{% endblock %}
