@@ -57,7 +57,8 @@ after 7 days; unsubscribe tokens don't expire, so old emails keep working.
 Each followed team has a *baseline*: the fixture as it was when subscribers were last told
 about it (or when the first person subscribed). A scheduled job, `flask check-fixtures`,
 fetches each followed team, compares it with the baseline and, if anything that matters
-changed, emails the confirmed subscribers and saves the new fixture as the baseline.
+changed, emails the confirmed subscribers and records what they were told in the baseline.
+(Decision 13 refines when that happens.)
 
 The baseline is kept separate from the page cache (decision 4). If the cache were the
 comparison point, a page view that refreshed the cache would silently absorb a change
@@ -119,3 +120,36 @@ nginx too, because that's where they are cheapest to enforce and easiest to tune
 
 The image installs uv from PyPI rather than copying it from uv's container image, so the
 build only needs Docker Hub and PyPI.
+
+## 13. Ration email: calendar first, then window, settle, group, breaker
+
+The subscribed calendar already reflects every change with no email, so it's the primary
+offer on the team page, and email is the safety net. Four controls keep that net cheap:
+
+- **Alert window (48 h).** A change is emailed when the affected game is within two days,
+  not when it's spotted. This is when the news is useful, and a game edited three times
+  over a fortnight produces one email. The baseline only takes in changes that were sent
+  (`changes.accept_changes`), so a change waiting for its window is still found later.
+  A game moved *away* from the window (tomorrow's game pushed back a month) counts as due,
+  because its old time is within the window.
+- **Settling (30 min).** A change has to look the same on two checks before it's sent, so
+  a draw being edited in several steps gives one email with the final state. It's tracked
+  as a fingerprint of the due changes (`changes.signature`); any difference restarts the
+  wait. Games less than 3 hours away skip it, since by then a late email is worse than a
+  second one.
+- **One email per person per check**, covering all their teams, with per-team unsubscribe
+  links and a "stop all" link. Its `List-Unsubscribe` header stops everything that email
+  covered.
+- **Circuit breaker.** More than 100 emails in one check, or more than half of (4+) followed
+  teams changing at once, looks like a site redesign or a scraper bug. Nothing is sent, the
+  baselines stay as they were, alerts pause, and the operator gets one email.
+  `check-fixtures --force` is the deliberate way out. Pausing rather than dropping means a
+  real league-wide reschedule isn't lost, only delayed until a human looks.
+
+## 14. Proprietary licence
+
+With the service hosted, the code is now "all rights reserved" instead of MIT, so others
+need permission to run or reuse it. The repository can stay public to read. Versions
+already published under MIT stay MIT for whoever has them; that can't be undone, which is
+why the history was checked before publishing new commits. The package is marked
+`Private :: Do Not Upload` so it can't be published to PyPI by accident.

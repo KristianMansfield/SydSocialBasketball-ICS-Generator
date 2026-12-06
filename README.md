@@ -1,7 +1,10 @@
 # SydSocialBasketball-ICS-Generator
 
-Turn a [Sydney Social Basketball](https://sydneysocialbasketball.com.au) team page into an `.ics`
-calendar file you can import into any calendar app (Proton Calendar, Google, Apple, Outlook…).
+Turn a [Sydney Social Basketball](https://sydneysocialbasketball.com.au) team page into a
+calendar you can import or subscribe to in any calendar app (Proton Calendar, Google, Apple,
+Outlook…), and optionally get an email when a game moves.
+
+An unofficial tool, not affiliated with Sydney Social Basketball.
 
 ## Features
 * One calendar event per game, with the court as the location and the round, competition and
@@ -11,7 +14,12 @@ calendar file you can import into any calendar app (Proton Calendar, Google, App
 * Each game's UID is based on the team and round, so re-importing an updated file
   (e.g. after a game time changes) updates the existing event instead of creating a duplicate.
 * A web app ([docs/web-app.md](docs/web-app.md)) where anyone can paste their team's link,
-  download or subscribe to the calendar, and sign up for an email when the fixture changes.
+  subscribe to or download the calendar, and sign up for an email when the fixture changes.
+* Fixture alerts that are careful with email: double opt-in, sent about two days before an
+  affected game, combined into one email per person, and paused by a circuit breaker if
+  something looks wrong. Consent, privacy and retention are covered in
+  [docs/compliance.md](docs/compliance.md).
+* Packaged as a Docker service to run behind nginx ([docs/deployment.md](docs/deployment.md)).
 
 ### Not yet implemented
 * Following a team from one season to the next
@@ -70,15 +78,23 @@ src/sydsocial_ics/
   scraper.py   fetch a team page and parse it into Team / Game objects
   models.py    the Team and Game dataclasses, their JSON form and stable per-game keys
   ical.py      build an icalendar.Calendar from one or more teams
-  changes.py   compare two versions of a fixture
+  changes.py   compare two versions of a fixture; decide which changes to email, and when
   cli.py       the sydsocial-ics command
-  web/         the Flask web app
+  web/         the Flask web app (views, alerts, SQLite, mail, commands)
 deploy/        nginx site config
 docs/          web app, deployment and compliance guides, design decisions
 tests/         pytest suite, run against saved copies of real team pages
+Dockerfile, compose.yaml, .env.example   the Docker service
 ```
 
 ## Development
 ```sh
 uv run pytest
 ```
+
+[CLAUDE.md](CLAUDE.md) summarises the conventions for working on the code.
+
+## Licence
+Copyright (c) 2026 Kristian Mansfield. All rights reserved; see [LICENSE](LICENSE). You're
+welcome to read the code, but using, copying, modifying, hosting or redistributing it needs
+written permission. Versions published earlier under the MIT License stay under that licence.
