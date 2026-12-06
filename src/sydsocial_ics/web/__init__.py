@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 from flask import Flask
+from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.routing import BaseConverter
 
 from sydsocial_ics.changes import format_start
@@ -26,6 +27,12 @@ DEFAULTS: dict[str, Any] = {
     "DATABASE": None,
     # How long a fetched team page is reused before fetching it again.
     "CACHE_MINUTES": 15,
+    # How often `flask run-scheduler` checks for fixture changes.
+    "CHECK_INTERVAL_MINUTES": 30,
+    # Number of reverse proxies in front of the app (e.g. 1 for nginx). When
+    # set, X-Forwarded-For/-Proto/-Host from that many hops are trusted.
+    # Leave at 0 if the app is reachable directly, or clients could spoof them.
+    "PROXY_COUNT": 0,
     # Base URL used for links in emails, e.g. "https://fixtures.example.com".
     # Required for `flask check-fixtures`, which runs outside any request.
     "PUBLIC_URL": None,
@@ -111,9 +118,12 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
     app.jinja_env.trim_blocks = True
     app.jinja_env.lstrip_blocks = True
 
-    from sydsocial_ics.web import alerts, db, views
+    if proxies := int(app.config["PROXY_COUNT"]):
+        app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies, x_host=proxies)
+
+    from sydsocial_ics.web import commands, db, views
 
     db.init_app(app)
     app.register_blueprint(views.bp)
-    app.cli.add_command(alerts.check_fixtures_command)
+    commands.register(app)
     return app

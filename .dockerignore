@@ -1,0 +1,7 @@
+# Only what the image build needs: pyproject.toml, uv.lock, README.md, src/
+*
+!pyproject.toml
+!uv.lock
+!README.md
+!src/
+**/__pycache__

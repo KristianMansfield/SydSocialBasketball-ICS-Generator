@@ -20,6 +20,11 @@ dependencies = [
 [project.scripts]
 sydsocial-ics = "sydsocial_ics.cli:main"
 
+[project.optional-dependencies]
+server = [
+    "gunicorn>=23",
+]
+
 [dependency-groups]
 dev = ["pytest>=8"]
 

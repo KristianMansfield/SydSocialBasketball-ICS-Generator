@@ -416,3 +416,68 @@ def test_operator_name_required_to_send_real_email(tmp_path):
             "DATABASE": str(tmp_path / "x.sqlite3"),
             "MAIL_SERVER": "smtp.example.com",
         })
+
+
+# --- running as a service ----------------------------------------------------
+
+
+def test_healthz(client):
+    r = client.get("/healthz")
+    assert r.status_code == 200
+    assert r.json == {"status": "ok"}
+
+
+def test_proxy_headers_ignored_by_default(client, app):
+    app.config["PUBLIC_URL"] = None
+    r = client.get(f"/team/{SLUG}", headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example"})
+    assert b"webcal://localhost/team/" in r.data
+
+
+def test_proxy_headers_trusted_when_configured(tmp_path, site):
+    app = create_app({
+        "TESTING": True, "SECRET_KEY": "x", "DATABASE": str(tmp_path / "p.sqlite3"),
+        "PROXY_COUNT": 1,
+    })
+    r = app.test_client().get(
+        f"/team/{SLUG}",
+        headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "fixtures.example"},
+    )
+    assert b'value="https://fixtures.example/team/short-kings-13.ics"' in r.data
+
+
+def test_scheduler_keeps_going_after_a_failure(app, monkeypatch):
+    from sydsocial_ics.web import commands
+
+    calls, sleeps = [], []
+
+    def flaky_check():
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("boom")
+        return 0
+
+    monkeypatch.setattr(commands, "check_fixtures", flaky_check)
+    with app.app_context():
+        commands.run_scheduler(30, runs=3, sleep=sleeps.append)
+    assert len(calls) == 3
+    assert sleeps == [1800, 1800]
+
+
+def test_backup_db(client, app, tmp_path):
+    subscribe_and_confirm(client, app)
+    target = tmp_path / "backups" / "copy.sqlite3"
+    result = app.test_cli_runner().invoke(args=["backup-db", str(target)])
+    assert result.exit_code == 0, result.output
+    import sqlite3
+    with sqlite3.connect(target) as conn:
+        assert conn.execute("SELECT COUNT(*) FROM subscriptions").fetchone()[0] == 1
+
+
+def test_find_and_delete_subscriber_commands(client, app):
+    subscribe_and_confirm(client, app)
+    runner = app.test_cli_runner()
+    found = runner.invoke(args=["find-subscriber", "ME@example.com"])
+    assert "email=me@example.com" in found.output and "team_slug=short-kings-13" in found.output
+    deleted = runner.invoke(args=["delete-subscriber", "me@example.com", "--yes"])
+    assert "Deleted 1 subscription(s)." in deleted.output
+    assert "Nothing stored" in runner.invoke(args=["find-subscriber", "me@example.com"]).output

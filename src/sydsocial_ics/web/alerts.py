@@ -9,9 +9,7 @@ import logging
 import re
 from datetime import datetime, timedelta
 
-import click
 from flask import current_app, has_request_context, render_template, request
-from flask.cli import with_appcontext
 
 from sydsocial_ics.changes import FixtureChange, diff_fixtures
 from sydsocial_ics.models import Team
@@ -179,14 +177,3 @@ def _send_changes(sub, team: Team, changes: list[FixtureChange]) -> None:
     )
     subject = f"{team.name}: fixture changed"
     send_email(sub["email"], subject, body, unsubscribe_url=unsubscribe_url)
-
-
-@click.command("check-fixtures")
-@with_appcontext
-def check_fixtures_command() -> None:
-    """Email subscribers about fixture changes, and delete expired data.
-
-    Run this from cron (or the scheduler container).
-    """
-    sent = check_fixtures()
-    click.echo(f"Sent {sent} alert email(s).")

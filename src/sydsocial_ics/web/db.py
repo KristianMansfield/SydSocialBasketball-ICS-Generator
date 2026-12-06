@@ -48,12 +48,17 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 def init_app(app: Flask) -> None:
     app.teardown_appcontext(_close)
     with app.app_context():
-        get_db().executescript(SCHEMA)
+        conn = get_db()
+        # WAL lets the web workers read while the scheduler writes (they run
+        # in separate containers sharing the database file).
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(SCHEMA)
 
 
 def get_db() -> sqlite3.Connection:
     if "db" not in g:
-        g.db = sqlite3.connect(current_app.config["DATABASE"])
+        # Wait up to 10s for another process's write to finish instead of failing.
+        g.db = sqlite3.connect(current_app.config["DATABASE"], timeout=10)
         g.db.row_factory = sqlite3.Row
         g.db.execute("PRAGMA foreign_keys = ON")
     return g.db
@@ -211,3 +216,20 @@ def count_subscriptions_for_email(email: str) -> int:
         "SELECT COUNT(*) FROM subscriptions WHERE email = ?", (email,)
     ).fetchone()
     return row[0]
+
+
+def backup(destination: str) -> None:
+    """Copy the database to ``destination`` safely while the app is running."""
+    with sqlite3.connect(destination) as target:
+        get_db().backup(target)
+    target.close()
+
+
+def ping() -> None:
+    get_db().execute("SELECT 1").fetchone()
+
+
+def subscriptions_for_email(email: str) -> list[sqlite3.Row]:
+    return get_db().execute(
+        "SELECT * FROM subscriptions WHERE email = ? ORDER BY id", (email,)
+    ).fetchall()

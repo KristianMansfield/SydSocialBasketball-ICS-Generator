@@ -97,3 +97,25 @@ it stops being useful: unconfirmed sign-ups after 7 days, everything for a team 
 after its season ends. Season-end deletion also keeps the list from quietly growing with
 people who no longer play. The unsubscribe page offers "all teams" as well as "this team",
 because one person may follow several teams. Details are in [compliance.md](compliance.md).
+
+## 12. One image, two containers, nginx on the host
+
+The Docker image holds the app and gunicorn. Compose runs it twice: `web` (gunicorn) and
+`scheduler` (`flask run-scheduler`, a loop with error handling that replaces cron). A loop
+in its own container keeps the schedule in the same `docker compose` lifecycle as the app,
+and logs both to `docker compose logs`; a host crontab running `check-fixtures` would work
+just as well.
+
+Both containers share one SQLite file on a Docker volume. WAL mode and a 10-second busy
+timeout let the web workers read while the scheduler writes. That is safe because both
+containers are on the same host and the same filesystem. SQLite over a network filesystem
+would not be.
+
+nginx stays on the droplet rather than in Compose, because a droplet usually already runs
+nginx and certbot for other sites. The app's port is published on `127.0.0.1` only, and the
+app trusts exactly one proxy hop (`PROXY_COUNT=1`), so client IPs and HTTPS detection come
+from nginx and can't be forged by clients. Per-IP rate limits and security headers live in
+nginx too, because that's where they are cheapest to enforce and easiest to tune.
+
+The image installs uv from PyPI rather than copying it from uv's container image, so the
+build only needs Docker Hub and PyPI.

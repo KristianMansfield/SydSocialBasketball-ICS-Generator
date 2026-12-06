@@ -144,6 +144,13 @@ def unsubscribe(token: str):
     )
 
 
+@bp.get("/healthz")
+def healthz():
+    """For Docker's health check: the app is up and can reach its database."""
+    db.ping()
+    return {"status": "ok"}
+
+
 @bp.get("/privacy")
 def privacy():
     return render_template("privacy.html")

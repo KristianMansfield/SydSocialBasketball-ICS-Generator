@@ -106,14 +106,9 @@ SQLite, at `instance/sydsocial.sqlite3` by default:
   and when it was confirmed. Nothing else is stored about people, and rows are deleted on
   the schedule in [compliance.md](compliance.md#retention).
 
-To handle an access or deletion request for an address:
-
-```sh
-sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions where email = 'them@example.com'"
-sqlite3 instance/sydsocial.sqlite3 "delete from subscriptions where email = 'them@example.com'"
-```
-
-To see who is subscribed: `sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions"`.
+To handle an access or deletion request for an address, use `flask find-subscriber EMAIL`
+and `flask delete-subscriber EMAIL` (see [Commands](#commands)). To see everyone who is
+subscribed: `sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions"`.
 
 ## Configuration
 
@@ -125,6 +120,8 @@ Settings are environment variables prefixed with `FLASK_`:
 | `FLASK_PUBLIC_URL` | (request host) | The site's public address, e.g. `https://fixtures.example.com`. Used in email links and the subscribe URL. **Required** for `check-fixtures` and when running behind a proxy. |
 | `FLASK_DATABASE` | `instance/sydsocial.sqlite3` | SQLite file path |
 | `FLASK_CACHE_MINUTES` | `15` | How long a fetched team page is reused |
+| `FLASK_CHECK_INTERVAL_MINUTES` | `30` | How often `run-scheduler` checks for changes |
+| `FLASK_PROXY_COUNT` | `0` | Reverse proxies in front of the app whose `X-Forwarded-*` headers to trust. `compose.yaml` sets it to 1 for nginx. Leave at 0 if the app is reachable directly. |
 | `FLASK_MAIL_SERVER` | (unset) | SMTP host. Unset means emails are logged, not sent. |
 | `FLASK_MAIL_PORT` | `587` | SMTP port |
 | `FLASK_MAIL_SECURITY` | `starttls` | `starttls`, `ssl` (usually port 465) or `none` |
@@ -135,24 +132,23 @@ Settings are environment variables prefixed with `FLASK_`:
 
 ## Deploying
 
-Not set up yet. What a deployment needs:
+The supported setup is Docker Compose behind nginx: see [deployment.md](deployment.md). In
+short, the app needs a public HTTPS address (calendar apps fetch subscribed feeds from their
+own servers), a WSGI server (gunicorn, in the image), persistent storage for the SQLite
+file, an SMTP account, and something to run the change check on a schedule (the
+`scheduler` container).
 
-1. **A public HTTPS address.** Proton Calendar, Google Calendar and others fetch subscribed
-   calendars from their own servers, so the feed must be reachable from the internet.
-2. **A WSGI server.** For example:
-   ```sh
-   uv run --with gunicorn gunicorn -w 2 -b 127.0.0.1:8000 'sydsocial_ics.web:create_app()'
-   ```
-   with a reverse proxy (Caddy, nginx) in front for HTTPS.
-3. **Persistent storage** for the SQLite file (and backups of it).
-4. **An SMTP account** to send from. Any provider works: a transactional email service
-   (Postmark, Mailgun, Amazon SES, Resend…) or your own mailbox's SMTP submission, if your
-   plan offers it. Set the `FLASK_MAIL_*` variables. Setting up SPF and DKIM for the From
-   domain keeps alerts out of spam folders.
-5. **A schedule for the change check**, e.g. every 30 minutes with cron:
-   ```cron
-   */30 * * * * cd /srv/sydsocial && . ./.env && uv run flask --app sydsocial_ics.web check-fixtures
-   ```
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `flask check-fixtures` | One change check plus retention clean-up |
+| `flask run-scheduler` | The above every `CHECK_INTERVAL_MINUTES`, forever (used by the scheduler container) |
+| `flask backup-db PATH` | Safe copy of the database while the app is running |
+| `flask find-subscriber EMAIL` | Everything stored for an address (access requests) |
+| `flask delete-subscriber EMAIL` | Delete it (erasure requests) |
+
+Outside Docker, add `--app sydsocial_ics.web` after `flask`.
 
 ## Known gaps and next steps
 

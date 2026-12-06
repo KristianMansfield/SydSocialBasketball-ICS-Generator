@@ -14,7 +14,6 @@ calendar file you can import into any calendar app (Proton Calendar, Google, App
   download or subscribe to the calendar, and sign up for an email when the fixture changes.
 
 ### Not yet implemented
-* Deploying the web app somewhere public (see [Deploying](docs/web-app.md#deploying))
 * Following a team from one season to the next
 * Finding your teams from your account
 
@@ -60,7 +59,8 @@ Then import the `.ics` file into your calendar app.
 FLASK_SECRET_KEY=dev uv run flask --app sydsocial_ics.web run --debug
 ```
 Then open <http://127.0.0.1:5000>. Emails are printed to the terminal until a mail server is
-configured. Configuration, deployment and how alerts work are in
+configured. To run it in production with Docker behind nginx, see
+[docs/deployment.md](docs/deployment.md). Configuration, deployment and how alerts work are in
 [docs/web-app.md](docs/web-app.md); the reasoning behind the design is in
 [docs/decisions.md](docs/decisions.md).
 
@@ -73,7 +73,8 @@ src/sydsocial_ics/
   changes.py   compare two versions of a fixture
   cli.py       the sydsocial-ics command
   web/         the Flask web app
-docs/          web app guide and design decisions
+deploy/        nginx site config
+docs/          web app, deployment and compliance guides, design decisions
 tests/         pytest suite, run against saved copies of real team pages
 ```
 

@@ -56,8 +56,8 @@ The deletions run as part of every `flask check-fixtures` run.
 ## What the operator still has to do
 
 - Set `FLASK_OPERATOR_NAME` and `FLASK_CONTACT_EMAIL`, and actually read that inbox.
-- Deal with access and deletion requests sent there (see [web-app.md](web-app.md#data-stored)
-  for the SQL).
+- Deal with access and deletion requests sent there, using `flask find-subscriber` and
+  `flask delete-subscriber` (see [deployment.md](deployment.md#day-to-day-operations)).
 - Set up SPF, DKIM and DMARC for the sending domain. Gmail and Yahoo require them, and DKIM
   is what makes one-click unsubscribe headers trusted.
 - Remove addresses that hard-bounce, so the service doesn't keep mailing dead inboxes. This
