@@ -6,16 +6,19 @@
 
 <section class="card stack" aria-labelledby="get-heading">
   <h2 id="get-heading">Add to your calendar</h2>
+  <p>
+    <strong>Subscribe</strong> and your calendar updates itself whenever a game is moved,
+    added or cancelled. A downloaded file is a one-off copy.
+  </p>
   <div class="actions">
-    <a id="download-link" class="button primary"
+    <a class="button primary" href="{{ webcal_url }}">Subscribe in calendar app</a>
+    <a id="download-link" class="button"
        href="{{ url_for('web.calendar', slug=team.slug, download=1) }}" download>
       Download .ics
     </a>
-    <a class="button" href="{{ webcal_url }}">Subscribe in calendar app</a>
   </div>
   <p class="hint">
-    Subscribing keeps your calendar in step with the fixture. In Proton Calendar or Google
-    Calendar, choose “Add calendar from URL” and paste:
+    In Proton Calendar or Google Calendar, choose “Add calendar from URL” and paste:
   </p>
   <div class="copy-row">
     <input id="calendar-url" type="text" readonly value="{{ calendar_url }}"
@@ -51,7 +54,14 @@
 <dialog id="alerts-dialog" aria-labelledby="alerts-dialog-heading">
   <form method="post" action="{{ url_for('web.alerts_signup', slug=team.slug) }}" class="stack">
     <h2 id="alerts-dialog-heading">Would you like me to tell you if the fixture changes?</h2>
-    <p>Game times sometimes move. I can email you when a {{ team.name }} game is added, cancelled or moved.</p>
+    <p>
+      A downloaded file doesn't update when game times move. I can email you when a
+      {{ team.name }} game is added, cancelled or moved: {{ alert_timing }}.
+    </p>
+    <p class="hint">
+      Or <a href="{{ webcal_url }}">subscribe to the calendar</a> instead, and it'll keep
+      itself up to date.
+    </p>
 
     <div class="actions" data-step="ask">
       <button type="button" class="button primary" data-action="yes">Yes, tell me</button>

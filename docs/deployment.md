@@ -132,6 +132,9 @@ sudo docker compose up -d --build
 # Run a fixture check now
 sudo docker compose exec web flask check-fixtures
 
+# Alerts were paused by the circuit breaker and the changes are real (or fixed)
+sudo docker compose exec web flask check-fixtures --force
+
 # Access or deletion request for an address
 sudo docker compose exec web flask find-subscriber someone@example.com
 sudo docker compose exec web flask delete-subscriber someone@example.com
@@ -171,4 +174,5 @@ sudo docker compose start
 | Web container restarting | Usually a missing `FLASK_SECRET_KEY`, or `FLASK_MAIL_SERVER` set without `FLASK_OPERATOR_NAME`; the log says which. |
 | Email links point at `localhost` | `FLASK_PUBLIC_URL` isn't set. |
 | No alert emails | `sudo docker compose logs scheduler`; then whether anyone has confirmed (`flask find-subscriber`), and the SMTP settings. |
+| "Fixture alerts paused" email, or "Alerts are paused" in the scheduler log | The circuit breaker tripped. See [When alerts are paused](web-app.md#keeping-email-volume-down), then `flask check-fixtures --force`. |
 | `429 Too Many Requests` | The nginx rate limits; raise `rate` or `burst` in the site file if they're too tight. |

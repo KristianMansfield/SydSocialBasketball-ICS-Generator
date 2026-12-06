@@ -1,0 +1,21 @@
+Fixture alerts have been paused, and nothing was sent.
+
+Reason: {{ reason }}
+
+This many changes at once is more likely a change to the league's website or
+a parsing bug than real news. Teams with changes ready to send:
+
+{% for item in ready %}
+  - {{ item.team.name }} ({{ item.team.slug }}): {{ item.changes|length }} change(s)
+{% for change in item.changes %}
+      {{ change.describe() }}
+{% endfor %}
+{% endfor %}
+
+What to do:
+  - If these changes are real, send them and resume alerts:
+      docker compose exec web flask check-fixtures --force
+  - If they're wrong, fix the scraper and deploy, then run the same command;
+    once the fixture parses correctly again there's nothing to send.
+
+Until then, every check skips sending (and doesn't email you again).

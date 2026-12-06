@@ -1,6 +1,7 @@
 """``flask`` commands for running the service.
 
     flask --app sydsocial_ics.web check-fixtures   one check, e.g. from cron
+    flask --app sydsocial_ics.web check-fixtures --force   send even if alerts are paused
     flask --app sydsocial_ics.web run-scheduler    check every CHECK_INTERVAL_MINUTES, forever
     flask --app sydsocial_ics.web backup-db PATH   copy the database while it's in use
     flask --app sydsocial_ics.web find-subscriber EMAIL     what's stored for an address
@@ -38,10 +39,12 @@ def register(app: Flask) -> None:
 
 
 @click.command("check-fixtures")
+@click.option("--force", is_flag=True,
+              help="Send even if the circuit breaker trips, and resume paused alerts.")
 @with_appcontext
-def check_fixtures_command() -> None:
+def check_fixtures_command(force: bool) -> None:
     """Email subscribers about fixture changes, and delete expired data."""
-    sent = check_fixtures()
+    sent = check_fixtures(force=force)
     click.echo(f"Sent {sent} alert email(s).")
 
 

@@ -29,6 +29,17 @@ DEFAULTS: dict[str, Any] = {
     "CACHE_MINUTES": 15,
     # How often `flask run-scheduler` checks for fixture changes.
     "CHECK_INTERVAL_MINUTES": 30,
+    # Email volume controls (docs/decisions.md, #13).
+    # Only email about games starting within this many hours; changes to later
+    # games are sent once they come within it. 0 = email every change at once.
+    "ALERT_WINDOW_HOURS": 48,
+    # A change must stay the same this long (across checks) before it's sent.
+    "ALERT_SETTLE_MINUTES": 30,
+    # Circuit breaker: pause alerts and email the operator instead of sending
+    # more than this many emails in one check...
+    "MAX_ALERT_EMAILS_PER_RUN": 100,
+    # ...or when more than this share of followed teams changed at once.
+    "MAX_CHANGED_TEAMS_SHARE": 0.5,
     # Number of reverse proxies in front of the app (e.g. 1 for nginx). When
     # set, X-Forwarded-For/-Proto/-Host from that many hops are trusted.
     # Leave at 0 if the app is reachable directly, or clients could spoof them.
@@ -71,6 +82,18 @@ def _configure_logging() -> None:
         pkg.setLevel(logging.INFO)
 
 
+def alert_timing(window_hours: float) -> str:
+    """How soon alerts arrive, in words, e.g. for the sign-up form."""
+    if not window_hours:
+        return "as soon as it's spotted"
+    if window_hours % 24 == 0:
+        days = int(window_hours // 24)
+        span = "a day" if days == 1 else f"{days} days"
+    else:
+        span = f"{window_hours:g} hours"
+    return f"about {span} before the game (or straight away if it's sooner)"
+
+
 def create_app(config: dict[str, Any] | None = None) -> Flask:
     """Build the app.
 
@@ -106,10 +129,11 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
         )
 
     @app.context_processor
-    def operator() -> dict[str, Any]:
+    def site_details() -> dict[str, Any]:
         return {
             "operator_name": app.config["OPERATOR_NAME"] or "the site's operator",
             "contact_email": app.config["CONTACT_EMAIL"],
+            "alert_timing": alert_timing(float(app.config["ALERT_WINDOW_HOURS"])),
         }
 
     app.url_map.converters["slug"] = SlugConverter

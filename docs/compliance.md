@@ -48,6 +48,10 @@ The deletions run as part of every `flask check-fixtures` run.
 - **Can't be used to spam others.** Confirmation emails are limited to one per address and
   team per hour and five per address per day, so a stranger can't use the form to flood
   someone's inbox.
+- **Only as much email as needed.** The calendar subscription is offered first, because it
+  needs no email at all. Alerts are sent about two days before an affected game rather than
+  for every edit, wait for a change to settle, and are combined into one email per person.
+  A circuit breaker stops a site glitch from becoming a mass mailing.
 - **Honest content.** Subjects say exactly what the email is ("Short Kings: fixture
   changed"), and every alert reminds people to double-check the official site.
 - **Unofficial and says so.** The site and emails make clear they aren't run by Sydney

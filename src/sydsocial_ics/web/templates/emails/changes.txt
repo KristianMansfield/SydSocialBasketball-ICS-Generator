@@ -1,19 +1,25 @@
 Hi,
 
-The fixture for {{ team.name }} has changed:
+{% for block in blocks %}
+The fixture for {{ block.team.name }} has changed:
 
-{% for change in changes %}
+{% for change in block.changes %}
   - {{ change.describe() }}
 {% endfor %}
 
-Full fixture: {{ team_page_url }}
-If you subscribed to the calendar, it will update on its own; if you imported
-a downloaded file, download it again from the page above.
+Full fixture: {{ block.team_page_url }}
+Stop alerts for {{ block.team.name }}: {{ block.unsubscribe_url }}
 
-Please double-check on {{ team.url }} before you head to a game.
+{% endfor %}
+If you subscribed to the calendar, it updates on its own; if you imported a
+downloaded file, download it again from the fixture page.
 
-You're getting this because you signed up for {{ team.name }} fixture alerts
-and confirmed by email.
-Stop these emails: {{ unsubscribe_url }}
+Please double-check on sydneysocialbasketball.com.au before you head to a game.
+
+You're getting this because you signed up for fixture alerts and confirmed
+by email.
+{% if unsubscribe_all_url %}
+Stop all fixture alerts: {{ unsubscribe_all_url }}
+{% endif %}
 
 {% include "emails/_footer.txt" %}

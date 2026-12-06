@@ -10,8 +10,13 @@ To start getting alerts, open this link and press the button:
 The link works for 7 days. If you didn't ask for this, ignore this email:
 you won't hear from us again, and your address is deleted after 7 days.
 
-Alerts stop by themselves two weeks after the team's last game of the
-season, and every alert has a link to stop them sooner.
+You'll hear about a change {{ alert_timing }}. If you follow several teams,
+changes found at the same time come in one email. Alerts stop by themselves
+two weeks after the team's last game of the season, and every alert has a
+link to stop them sooner.
+
+Tip: subscribing to the calendar keeps it up to date with every change as
+soon as it's published, with no emails needed.
 
 Fixture: {{ team_page_url }}
 

@@ -129,7 +129,8 @@ def unsubscribe(token: str):
         )
     team = _team_or_slug(sub["team_slug"])
     if request.method == "POST":
-        if request.form.get("scope") == "all":
+        # "Stop all" links carry ?scope=all, which one-click unsubscribe keeps.
+        if (request.form.get("scope") or request.args.get("scope")) == "all":
             db.delete_all_for_email(sub["email"])
             message = f"{sub['email']} won't get any more alerts for any team."
         else:

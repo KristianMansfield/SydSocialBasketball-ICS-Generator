@@ -11,6 +11,10 @@ from sydsocial_ics.web.mail import outbox
 
 SLUG = "short-kings-13"
 BEFORE_SEASON = datetime(2026, 9, 1, tzinfo=timezone.utc)
+# A day before Round 3 (Sun 27 Sep 2026, 2:10pm Sydney = 04:10 UTC): inside the
+# default 48-hour alert window, but not so close that changes skip settling.
+NEAR_ROUND_3 = datetime(2026, 9, 26, 4, 10, tzinfo=timezone.utc)
+SETTLE = timedelta(minutes=31)
 
 
 class FakeSite:
@@ -59,6 +63,12 @@ def client(app):
 
 def links(message, path):
     return re.findall(rf"https://fixtures\.example({path}/\S+)", message.get_content())
+
+
+def deliver(app, now=NEAR_ROUND_3):
+    """Two checks, far enough apart for changes to settle; emails sent in total."""
+    with app.app_context():
+        return check_fixtures(now=now) + check_fixtures(now=now + SETTLE)
 
 
 def subscribe_and_confirm(client, app, email="me@example.com"):
@@ -229,21 +239,22 @@ def test_change_emails_confirmed_subscribers_only(client, app, site, current_tea
 
     with app.app_context():
         outbox().clear()
-        assert check_fixtures(now=BEFORE_SEASON) == 1
+    assert deliver(app) == 1
+    with app.app_context():
         (msg,) = outbox()
         assert msg["To"] == "confirmed@example.com"
         assert "Round 3 vs Pat Bevs: time Sun 27 Sep, 2:10pm → Sun 27 Sep, 3:10pm" in msg.get_content()
         assert msg["List-Unsubscribe"].startswith("<https://fixtures.example/unsubscribe/")
-
-        # Nothing new on the next run.
-        assert check_fixtures(now=BEFORE_SEASON) == 0
+    # Nothing new on later runs.
+    assert deliver(app, NEAR_ROUND_3 + timedelta(hours=1)) == 0
 
 
 def test_no_email_without_changes(client, app):
     subscribe_and_confirm(client, app)
     with app.app_context():
         outbox().clear()
-        assert check_fixtures(now=BEFORE_SEASON) == 0
+    assert deliver(app) == 0
+    with app.app_context():
         assert outbox() == []
 
 
@@ -282,7 +293,7 @@ def test_new_first_subscriber_gets_fresh_baseline(client, app, site, current_tea
 
     with app.app_context():
         outbox().clear()
-        assert check_fixtures(now=BEFORE_SEASON) == 0  # not told about the old change
+    assert deliver(app) == 0  # not told about the old change
 
 
 # --- unsubscribing -----------------------------------------------------------
@@ -292,9 +303,9 @@ def unsubscribe_path(app, site, current_team, client):
     move_round_3(site, current_team)
     with app.app_context():
         outbox().clear()
-        check_fixtures(now=BEFORE_SEASON)
-        (path,) = links(outbox()[0], "/unsubscribe")
-    return path
+    deliver(app)
+    with app.app_context():
+        return links(outbox()[0], "/unsubscribe")[0]
 
 
 def test_unsubscribe(client, app, site, current_team):
@@ -376,11 +387,12 @@ def test_emails_identify_sender_and_reason(client, app, site, current_team):
     move_round_3(site, current_team)
     with app.app_context():
         outbox().clear()
-        check_fixtures(now=BEFORE_SEASON)
+    deliver(app)
+    with app.app_context():
         alert = outbox()[0].get_content()
     assert "Sent by Test Operator" in alert
     assert "because you signed up" in alert
-    assert "Stop these emails: https://fixtures.example/unsubscribe/" in alert
+    assert "Stop alerts for Short Kings: https://fixtures.example/unsubscribe/" in alert
 
 
 def test_privacy_page_and_footer(client):
@@ -481,3 +493,140 @@ def test_find_and_delete_subscriber_commands(client, app):
     deleted = runner.invoke(args=["delete-subscriber", "me@example.com", "--yes"])
     assert "Deleted 1 subscription(s)." in deleted.output
     assert "Nothing stored" in runner.invoke(args=["find-subscriber", "me@example.com"]).output
+
+
+# --- email volume controls -------------------------------------------------------
+
+
+def check_at(app, now, **kwargs):
+    with app.app_context():
+        return check_fixtures(now=now, **kwargs)
+
+
+def test_far_off_change_waits_until_its_game_is_near(client, app, site, current_team):
+    subscribe_and_confirm(client, app)
+    move_round_3(site, current_team)
+    with app.app_context():
+        outbox().clear()
+    assert deliver(app, BEFORE_SEASON) == 0  # four weeks out: not yet
+    assert deliver(app, NEAR_ROUND_3) == 1   # a day before: now
+    assert deliver(app, NEAR_ROUND_3 + timedelta(hours=1)) == 0
+
+
+def test_window_zero_sends_every_change(client, app, site, current_team):
+    app.config["ALERT_WINDOW_HOURS"] = 0
+    subscribe_and_confirm(client, app)
+    move_round_3(site, current_team)
+    assert deliver(app, BEFORE_SEASON) == 1
+
+
+def test_changes_wait_to_settle(client, app, site, current_team):
+    subscribe_and_confirm(client, app)
+    move_round_3(site, current_team, hours=1)
+    assert check_at(app, NEAR_ROUND_3) == 0                          # first seen
+    move_round_3(site, current_team, hours=2)                        # edited again
+    assert check_at(app, NEAR_ROUND_3 + SETTLE) == 0                 # timer restarts
+    assert check_at(app, NEAR_ROUND_3 + 2 * SETTLE) == 1             # settled
+    with app.app_context():
+        content = outbox()[-1].get_content()
+    assert "2:10pm → Sun 27 Sep, 4:10pm" in content  # one email, final time only
+
+
+def test_change_shortly_before_game_skips_settling(client, app, site, current_team):
+    subscribe_and_confirm(client, app)
+    move_round_3(site, current_team)
+    two_hours_before = datetime(2026, 9, 27, 2, 10, tzinfo=timezone.utc)
+    assert check_at(app, two_hours_before) == 1
+
+
+def test_one_email_per_person_for_several_teams(client, app, site, current_team, other_team):
+    subscribe_and_confirm(client, app)
+    client.post(f"/team/{other_team.slug}/alerts", data={"email": "me@example.com"})
+    with app.app_context():
+        (confirm_path,) = links(outbox()[-1], "/confirm")
+    client.post(confirm_path)
+
+    move_round_3(site, current_team)
+    games = list(other_team.games)
+    games[2] = replace(games[2], court="Elsewhere")
+    site.teams[other_team.slug] = replace(other_team, games=games)
+
+    with app.app_context():
+        outbox().clear()
+    assert deliver(app) == 1
+    with app.app_context():
+        (msg,) = outbox()
+    body = msg.get_content()
+    assert msg["Subject"] == "Fixture changes: Other Team, Short Kings"  # by team slug
+    assert "The fixture for Short Kings has changed" in body
+    assert "The fixture for Other Team has changed" in body
+    assert "Stop all fixture alerts:" in body
+    # The mail app's unsubscribe button stops everything this email covered.
+    all_url = msg["List-Unsubscribe"].strip("<>")
+    assert all_url.endswith("?scope=all")
+    client.post(all_url.removeprefix("https://fixtures.example"))
+    with app.app_context():
+        assert db.count_subscriptions_for_email("me@example.com") == 0
+
+
+def test_breaker_pauses_alerts_when_too_many_emails(client, app, site, current_team):
+    app.config["MAX_ALERT_EMAILS_PER_RUN"] = 1
+    subscribe_and_confirm(client, app, "one@example.com")
+    subscribe_and_confirm(client, app, "two@example.com")
+    move_round_3(site, current_team)
+    with app.app_context():
+        outbox().clear()
+
+    assert deliver(app) == 0
+    with app.app_context():
+        (alert,) = outbox()  # only the operator hears about it
+        assert alert["To"] == "contact@fixtures.example"
+        assert alert["Subject"] == "Fixture alerts paused"
+        assert "2 alert emails in one run (limit 1)" in alert.get_content()
+        assert db.get_state("alerts_paused")
+
+    # Later checks stay quiet and don't email the operator again.
+    assert deliver(app, NEAR_ROUND_3 + timedelta(hours=1)) == 0
+    with app.app_context():
+        assert len(outbox()) == 1
+
+    # The operator decides the changes are real: --force sends and resumes.
+    result = app.test_cli_runner().invoke(args=["check-fixtures", "--force"])
+    assert result.exit_code == 0, result.output
+    with app.app_context():
+        assert db.get_state("alerts_paused") is None
+
+
+def test_breaker_trips_when_most_teams_change_at_once(client, app, site, current_team):
+    teams = [replace(current_team, slug=f"team-{i}", name=f"Team {i}") for i in range(4)]
+    for team in teams:
+        site.teams[team.slug] = team
+        client.post(f"/team/{team.slug}/alerts", data={"email": f"{team.slug}@example.com"})
+        with app.app_context():
+            (confirm_path,) = links(outbox()[-1], "/confirm")
+        client.post(confirm_path)
+
+    for team in teams[:3]:  # 3 of 4 teams change: looks like a site problem
+        games = list(team.games)
+        games[2] = replace(games[2], court="Elsewhere")
+        site.teams[team.slug] = replace(team, games=games)
+
+    with app.app_context():
+        outbox().clear()
+    assert deliver(app) == 0
+    with app.app_context():
+        assert "3 of 4 followed teams changed at once" in db.get_state("alerts_paused")
+
+
+def test_old_databases_are_migrated(tmp_path, site):
+    import sqlite3
+    path = tmp_path / "old.sqlite3"
+    with sqlite3.connect(path) as conn:
+        conn.executescript("""
+            CREATE TABLE teams (slug TEXT PRIMARY KEY, data TEXT NOT NULL,
+                fetched_at TEXT NOT NULL, baseline TEXT, baseline_at TEXT);
+        """)
+    create_app({"TESTING": True, "SECRET_KEY": "x", "DATABASE": str(path)})
+    with sqlite3.connect(path) as conn:
+        columns = {row[1] for row in conn.execute("PRAGMA table_info(teams)")}
+    assert {"pending_changes", "pending_since"} <= columns

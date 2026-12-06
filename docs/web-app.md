@@ -81,14 +81,23 @@ standalone `/team/<slug>/alerts` page instead.
    signed up, so the form can't be used to find out who is subscribed.
 2. They open the link and press the button. The subscription is confirmed. If they are the
    team's first confirmed subscriber, the current fixture is saved as the team's *baseline*.
-3. `flask check-fixtures` (run by cron) fetches each team that has confirmed subscribers and
-   compares it with the baseline. If a game that hasn't been played yet was added, removed
-   or moved (time, court or opponent), each confirmed subscriber gets one email listing the
-   changes. The fresh fixture becomes the new baseline.
-4. Every alert has an unsubscribe link and a `List-Unsubscribe` header, says who sent it,
-   and why the person is getting it. Unsubscribing deletes the row, for one team or for all
-   of that address's teams.
-5. Each `check-fixtures` run also deletes unconfirmed sign-ups older than 7 days, and every
+3. `flask check-fixtures` (run every 30 minutes by the scheduler) fetches each team that
+   has confirmed subscribers and compares it with the baseline, looking for games not yet
+   played that were added, cancelled or moved (time, court or opponent). Score updates
+   don't count. A change is then emailed only when it passes three checks
+   (see [Keeping email volume down](#keeping-email-volume-down)):
+   - **Due:** the game is within `ALERT_WINDOW_HOURS` (48) of starting, before or after the
+     change. Changes to later games wait until then.
+   - **Settled:** the change has looked the same for `ALERT_SETTLE_MINUTES` (30). This
+     check is skipped for games less than 3 hours away.
+   - **Sane:** the run isn't tripping the circuit breaker.
+4. Each subscriber gets **one** email covering every team of theirs that changed. Only the
+   changes that were sent are written into the baseline; anything still waiting is found
+   again on a later check.
+5. Every alert has a per-team unsubscribe link (plus "stop all" for people following several
+   teams) and a `List-Unsubscribe` header. It also says who sent it and why the person is
+   getting it. Unsubscribing deletes the row.
+6. Each `check-fixtures` run also deletes unconfirmed sign-ups older than 7 days, and every
    subscription for a team whose last game was more than 14 days ago.
 
 Consent, privacy and retention are covered in [compliance.md](compliance.md).
@@ -96,12 +105,39 @@ Consent, privacy and retention are covered in [compliance.md](compliance.md).
 Limits on sign-ups: no second confirmation email for the same address and team within an
 hour, at most 5 confirmation emails per address per day, and a honeypot field for bots.
 
+### Keeping email volume down
+
+The calendar subscription is the main way to stay up to date: it reflects every change with
+no email at all, so the team page leads with **Subscribe**, and the alert prompt and emails
+point people to it. Email is the safety net for people who downloaded a file or don't check
+their calendar, and it is rationed:
+
+| Control | Setting | Effect |
+| --- | --- | --- |
+| Alert window | `ALERT_WINDOW_HOURS=48` | A change is emailed once, about 2 days before the game, however many times it was edited before that. Short-notice changes go straight away. `0` emails every change as soon as it settles. |
+| Settling | `ALERT_SETTLE_MINUTES=30` | A draw edited in several steps gives one email with the final result. |
+| One email per person | (always on) | Following three teams that all change means one email, not three. |
+| Circuit breaker | `MAX_ALERT_EMAILS_PER_RUN=100`, `MAX_CHANGED_TEAMS_SHARE=0.5` | If a check would send more than 100 emails, or more than half the followed teams (when there are at least 4) changed at once, nothing is sent. Alerts are paused and the operator is emailed once at `CONTACT_EMAIL`. |
+
+**When alerts are paused**, every check skips sending until the operator decides. Look at
+the changes listed in the "Fixture alerts paused" email (or the scheduler's log), then:
+
+- If they are real (e.g. a venue closed and the whole draw moved), run
+  `flask check-fixtures --force`. It sends them and resumes alerts.
+- If they come from a parsing problem (e.g. the league's site changed its layout), fix the
+  scraper, deploy, then run `flask check-fixtures --force`. With the fixture parsing
+  correctly again there's nothing to send, and alerts resume.
+
+Retention clean-up keeps running while alerts are paused.
+
 ### Data stored
 
 SQLite, at `instance/sydsocial.sqlite3` by default:
 
 - `teams`: the latest fetch of each team someone has viewed (a cache, reused for
-  `CACHE_MINUTES`), plus the baseline used for change alerts.
+  `CACHE_MINUTES`), the baseline used for change alerts, and a fingerprint of any changes
+  waiting to settle.
+- `state`: the service's own flags, currently just whether alerts are paused and why.
 - `subscriptions`: email, team slug, when it was created, when the confirmation was sent,
   and when it was confirmed. Nothing else is stored about people, and rows are deleted on
   the schedule in [compliance.md](compliance.md#retention).
@@ -121,6 +157,10 @@ Settings are environment variables prefixed with `FLASK_`:
 | `FLASK_DATABASE` | `instance/sydsocial.sqlite3` | SQLite file path |
 | `FLASK_CACHE_MINUTES` | `15` | How long a fetched team page is reused |
 | `FLASK_CHECK_INTERVAL_MINUTES` | `30` | How often `run-scheduler` checks for changes |
+| `FLASK_ALERT_WINDOW_HOURS` | `48` | Email about a game's changes only within this many hours of it; `0` for straight away |
+| `FLASK_ALERT_SETTLE_MINUTES` | `30` | How long a change must stay the same before it's emailed |
+| `FLASK_MAX_ALERT_EMAILS_PER_RUN` | `100` | Circuit breaker: pause instead of sending more than this in one check |
+| `FLASK_MAX_CHANGED_TEAMS_SHARE` | `0.5` | Circuit breaker: pause if more than this share of followed teams change at once (with at least 4 followed) |
 | `FLASK_PROXY_COUNT` | `0` | Reverse proxies in front of the app whose `X-Forwarded-*` headers to trust. `compose.yaml` sets it to 1 for nginx. Leave at 0 if the app is reachable directly. |
 | `FLASK_MAIL_SERVER` | (unset) | SMTP host. Unset means emails are logged, not sent. |
 | `FLASK_MAIL_PORT` | `587` | SMTP port |
@@ -143,6 +183,7 @@ file, an SMTP account, and something to run the change check on a schedule (the
 | Command | What it does |
 | --- | --- |
 | `flask check-fixtures` | One change check plus retention clean-up |
+| `flask check-fixtures --force` | The same, sending even if the circuit breaker trips, and resuming paused alerts |
 | `flask run-scheduler` | The above every `CHECK_INTERVAL_MINUTES`, forever (used by the scheduler container) |
 | `flask backup-db PATH` | Safe copy of the database while the app is running |
 | `flask find-subscriber EMAIL` | Everything stored for an address (access requests) |
@@ -162,6 +203,8 @@ Outside Docker, add `--app sydsocial_ics.web` after `flask`.
   are ever added.
 - **One team per feed.** A combined feed for several teams (e.g. everything you play in)
   would be a natural addition; `build_calendar()` already supports it.
+- **No priority for big changes.** A change to a game three weeks away waits for the
+  window even if it's a cancellation; subscribers to the calendar see it at once.
 - **Bounces aren't handled.** Addresses that hard-bounce should be removed; most SMTP
   providers can report them by webhook.
 - The download prompt (`team.js`) has not been exercised by automated browser tests. The

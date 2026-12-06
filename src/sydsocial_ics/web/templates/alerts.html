@@ -3,6 +3,10 @@
 {% block content %}
 <h1>Would you like me to tell you if the fixture changes?</h1>
 <p class="lede">I can email you when a {{ team.name }} game is added, cancelled or moved.</p>
+<p class="hint">
+  Tip: <a href="{{ url_for('web.team', slug=team.slug) }}">subscribing to the calendar</a>
+  keeps it up to date without any emails.
+</p>
 
 <form method="post" action="{{ url_for('web.alerts_signup', slug=team.slug) }}" class="card stack">
   {% include "_email_fields.html" %}

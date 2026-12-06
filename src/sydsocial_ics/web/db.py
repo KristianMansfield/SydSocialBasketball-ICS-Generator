@@ -6,12 +6,18 @@ Two tables:
     One row per team someone has looked at. ``data`` is the latest fetch,
     used as a short-lived cache. ``baseline`` is the fixture subscribers were
     last told about; change alerts compare against it (docs/decisions.md, #7).
+    ``pending_changes``/``pending_since`` hold changes waiting to settle
+    before they are emailed (#13).
 
 ``subscriptions``
     One row per (email, team). ``confirmed_at`` stays NULL until the person
     clicks the link in the confirmation email. Unsubscribing deletes the row,
     and so does the retention clean-up in ``alerts.check_fixtures``
     (unconfirmed after 7 days; everyone, once the team's season is over).
+
+``state``
+    Small key/value settings the service keeps for itself, e.g. whether the
+    alert circuit breaker has tripped (#13).
 """
 
 from __future__ import annotations
@@ -30,7 +36,9 @@ CREATE TABLE IF NOT EXISTS teams (
     data        TEXT NOT NULL,
     fetched_at  TEXT NOT NULL,
     baseline    TEXT,
-    baseline_at TEXT
+    baseline_at TEXT,
+    pending_changes TEXT,
+    pending_since   TEXT
 );
 
 CREATE TABLE IF NOT EXISTS subscriptions (
@@ -42,7 +50,18 @@ CREATE TABLE IF NOT EXISTS subscriptions (
     confirmed_at    TEXT,
     UNIQUE (email, team_slug)
 );
+
+CREATE TABLE IF NOT EXISTS state (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
+
+# Columns added after the first release, for databases created before them.
+MIGRATIONS = [
+    ("teams", "pending_changes", "TEXT"),
+    ("teams", "pending_since", "TEXT"),
+]
 
 
 def init_app(app: Flask) -> None:
@@ -53,6 +72,19 @@ def init_app(app: Flask) -> None:
         # in separate containers sharing the database file).
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        _migrate(conn)
+
+
+def _migrate(conn: sqlite3.Connection) -> None:
+    for table, column, kind in MIGRATIONS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+            except sqlite3.OperationalError as exc:
+                # Another gunicorn worker starting at the same moment got there first.
+                if "duplicate column" not in str(exc):
+                    raise
 
 
 def get_db() -> sqlite3.Connection:
@@ -233,3 +265,46 @@ def subscriptions_for_email(email: str) -> list[sqlite3.Row]:
     return get_db().execute(
         "SELECT * FROM subscriptions WHERE email = ? ORDER BY id", (email,)
     ).fetchall()
+
+
+
+# --- changes waiting to settle -------------------------------------------------
+
+
+def pending_changes(slug: str) -> tuple[str, datetime] | None:
+    """The (signature, first seen) of changes waiting to settle, if any."""
+    row = get_db().execute(
+        "SELECT pending_changes, pending_since FROM teams WHERE slug = ?", (slug,)
+    ).fetchone()
+    if row is None or row["pending_changes"] is None:
+        return None
+    return row["pending_changes"], datetime.fromisoformat(row["pending_since"])
+
+
+def set_pending_changes(slug: str, signature: str | None, since: datetime | None = None) -> None:
+    """Record changes waiting to settle, or clear them with ``signature=None``."""
+    with get_db() as conn:
+        conn.execute(
+            "UPDATE teams SET pending_changes = ?, pending_since = ? WHERE slug = ?",
+            (signature, _ts(since) if signature else None, slug),
+        )
+
+
+# --- service state --------------------------------------------------------------
+
+
+def get_state(key: str) -> str | None:
+    row = get_db().execute("SELECT value FROM state WHERE key = ?", (key,)).fetchone()
+    return row["value"] if row else None
+
+
+def set_state(key: str, value: str | None) -> None:
+    with get_db() as conn:
+        if value is None:
+            conn.execute("DELETE FROM state WHERE key = ?", (key,))
+        else:
+            conn.execute(
+                """INSERT INTO state (key, value) VALUES (?, ?)
+                   ON CONFLICT (key) DO UPDATE SET value = excluded.value""",
+                (key, value),
+            )

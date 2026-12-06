@@ -1,7 +1,13 @@
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
-from sydsocial_ics.changes import diff_fixtures, format_start
+from sydsocial_ics.changes import (
+    accept_changes,
+    diff_fixtures,
+    due_changes,
+    format_start,
+    signature,
+)
 from sydsocial_ics.models import SYDNEY
 
 BEFORE_SEASON = datetime(2026, 9, 1, tzinfo=timezone.utc)
@@ -61,3 +67,47 @@ def test_changes_to_played_games_are_ignored(current_team):
 def test_format_start_uses_sydney_time():
     assert format_start(datetime(2026, 12, 6, 8, 10, tzinfo=timezone.utc)) == "Sun 6 Dec, 7:10pm"
     assert format_start(datetime(2026, 6, 1, 0, 5, tzinfo=SYDNEY)) == "Mon 1 Jun, 12:05am"
+
+
+# --- what to email, and when ---------------------------------------------------
+
+ROUND_3 = datetime(2026, 9, 27, 4, 10, tzinfo=timezone.utc)  # 2:10pm Sydney
+
+
+def moved_round_3(team, hours):
+    games = list(team.games)
+    games[2] = replace(games[2], start=games[2].start + timedelta(hours=hours))
+    return with_games(team, games)
+
+
+def test_due_changes_only_within_window(current_team):
+    changes = diff_fixtures(current_team, moved_round_3(current_team, 1), BEFORE_SEASON)
+    window = timedelta(hours=48)
+    assert due_changes(changes, ROUND_3 - timedelta(days=3), window) == []
+    assert due_changes(changes, ROUND_3 - timedelta(days=1), window) == changes
+    assert due_changes(changes, ROUND_3 - timedelta(days=3), timedelta(0)) == changes
+
+
+def test_game_moved_away_from_window_is_due(current_team):
+    # Tomorrow's game pushed back a month: tell people now, not in a month.
+    changes = diff_fixtures(current_team, moved_round_3(current_team, 24 * 30), BEFORE_SEASON)
+    assert due_changes(changes, ROUND_3 - timedelta(days=1), timedelta(hours=48)) == changes
+
+
+def test_signature_tracks_the_changes_not_scores(current_team):
+    one = diff_fixtures(current_team, moved_round_3(current_team, 1), BEFORE_SEASON)
+    two = diff_fixtures(current_team, moved_round_3(current_team, 2), BEFORE_SEASON)
+    assert signature(one) == signature(list(one))
+    assert signature(one) != signature(two)
+
+
+def test_accept_changes_keeps_unsent_changes_out_of_baseline(current_team):
+    fresh = moved_round_3(current_team, 1)
+    games = list(fresh.games)
+    games[5] = replace(games[5], court="Elsewhere")  # a later change, not sent yet
+    fresh = with_games(fresh, games)
+
+    sent = [c for c in diff_fixtures(current_team, fresh, BEFORE_SEASON) if c.key == "round-3"]
+    new_baseline = accept_changes(current_team, fresh, sent)
+    remaining = diff_fixtures(new_baseline, fresh, BEFORE_SEASON)
+    assert [c.key for c in remaining] == ["round-6"]
