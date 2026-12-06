@@ -6,16 +6,15 @@ import logging
 import re
 from datetime import datetime
 from urllib.parse import urlparse
-from zoneinfo import ZoneInfo
 
 import requests
 from bs4 import BeautifulSoup, Tag
 
-from sydsocial_ics.models import Game, Team
+from sydsocial_ics.models import SYDNEY, Game, Team
 
 log = logging.getLogger(__name__)
 
-SYDNEY = ZoneInfo("Australia/Sydney")
+SITE = "https://sydneysocialbasketball.com.au"
 REQUEST_TIMEOUT = 20  # seconds
 USER_AGENT = "sydsocial-ics"
 
@@ -23,10 +22,40 @@ USER_AGENT = "sydsocial-ics"
 # e.g. "Fast Brakes 2025 s4", "Short Kings 2026 s2 preseason", "Pilgrims 2019 s2 grading".
 _SEASON_SUFFIX = re.compile(r"\s+\d{4}\s+s\d+(?:\s+[a-z-]+)?\s*$", re.IGNORECASE)
 _RESULT = re.compile(r"\d+\s*-\s*\d+\s*\(\w+\)")
+_SLUG = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 
 
 class ScheduleNotFound(ValueError):
     """The page did not contain a team header and games schedule."""
+
+
+def is_valid_slug(slug: str) -> bool:
+    return bool(_SLUG.fullmatch(slug))
+
+
+def team_url(slug: str) -> str:
+    """The team page URL for ``slug`` on the official site."""
+    if not is_valid_slug(slug):
+        raise ValueError(f"Not a valid team slug: {slug!r}")
+    return f"{SITE}/team/{slug}/"
+
+
+def parse_team_slug(text: str) -> str | None:
+    """Get the team slug from a pasted team URL (or a bare slug).
+
+    Returns None unless ``text`` is a team page on the official site, e.g.
+    ``https://sydneysocialbasketball.com.au/team/short-kings-13/``.
+    """
+    text = text.strip()
+    if is_valid_slug(text.lower()):
+        return text.lower()
+    parsed = urlparse(text if "://" in text else f"https://{text}")
+    host = (parsed.hostname or "").removeprefix("www.")
+    parts = [p for p in parsed.path.split("/") if p]
+    if host != urlparse(SITE).hostname or len(parts) != 2 or parts[0] != "team":
+        return None
+    slug = parts[1].lower()
+    return slug if is_valid_slug(slug) else None
 
 
 def fetch_team(url: str, session: requests.Session | None = None) -> Team:

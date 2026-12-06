@@ -32,25 +32,15 @@ def build_calendar(
     cal.add("calscale", "GREGORIAN")
     cal.add("x-wr-calname", name or ", ".join(team.name for team in teams))
 
-    seen_uids: set[str] = set()
     for team in teams:
-        for game in team.games:
-            uid = team.game_uid(game)
-            # A round label should be unique within a season, but don't let a
-            # site quirk make two events share a UID and overwrite each other.
-            base, n = uid, 1
-            while uid in seen_uids:
-                n += 1
-                uid = base.replace("@", f"-{n}@", 1)
-            seen_uids.add(uid)
-
+        for key, game in team.keyed_games().items():
             description = [f"{game.round} · {team.competition}".strip(" ·")]
             if game.result:
                 description.append(f"Result: {game.result}")
             description.append(team.url)
 
             event = Event()
-            event.add("uid", uid)
+            event.add("uid", team.uid(key))
             event.add("dtstamp", stamp)
             event.add("dtstart", game.start)
             event.add("dtend", game.start + game_length)
