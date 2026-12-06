@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Stop fixture alerts{% endblock %}
+{% block content %}
+<h1>Stop fixture alerts?</h1>
+<p class="lede">For {{ email }}.</p>
+<form method="post" class="actions">
+  <button type="submit" name="scope" value="team" class="button primary">
+    Stop alerts for {{ team_name }}</button>
+  {% if other_teams %}
+  <button type="submit" name="scope" value="all" class="button">
+    Stop alerts for all {{ other_teams + 1 }} teams</button>
+  {% endif %}
+</form>
+{% endblock %}

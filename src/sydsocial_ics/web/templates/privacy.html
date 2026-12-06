@@ -1,0 +1,45 @@
+{% extends "base.html" %}
+{% block title %}Privacy{% endblock %}
+{% block content %}
+<h1>Privacy</h1>
+<p class="lede">
+  This site is run by {{ operator_name }}. It is not affiliated with Sydney Social Basketball.
+  Questions or requests: <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.
+</p>
+
+<h2>Looking at fixtures and calendars</h2>
+<p>
+  No account, no cookies and no analytics. To show a fixture, the site fetches the public
+  team page from sydneysocialbasketball.com.au and keeps a copy for a short while. The web
+  server's access logs record IP addresses and pages requested, as most web servers do.
+</p>
+
+<h2>Fixture alerts</h2>
+<p>If you sign up for alerts, the site stores:</p>
+<ul>
+  <li>your email address,</li>
+  <li>the team you want alerts for,</li>
+  <li>when you signed up, when the confirmation email was sent, and when you confirmed.</li>
+</ul>
+<p>
+  It is used only to send that team's fixture alerts: one email to confirm, then an email
+  when a game that hasn't been played yet is added, cancelled or moved. No newsletters, no
+  marketing, and your address is never sold or shared, except with the email provider that
+  delivers the messages.
+</p>
+
+<h2>How long it's kept</h2>
+<ul>
+  <li>If you don't confirm, your address is deleted after 7 days.</li>
+  <li>When you unsubscribe, your subscription is deleted straight away.</li>
+  <li>Two weeks after a team's last game of the season, all subscriptions for that team are
+    deleted. Sign up again on next season's team page if you'd like to keep getting alerts.</li>
+</ul>
+
+<h2>Stopping alerts or deleting your data</h2>
+<p>
+  Every alert has an unsubscribe link, which can also stop alerts for every team at once.
+  To see what's stored about you, or have it deleted, email
+  <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.
+</p>
+{% endblock %}

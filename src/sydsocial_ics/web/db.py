@@ -9,7 +9,9 @@ Two tables:
 
 ``subscriptions``
     One row per (email, team). ``confirmed_at`` stays NULL until the person
-    clicks the link in the confirmation email. Unsubscribing deletes the row.
+    clicks the link in the confirmation email. Unsubscribing deletes the row,
+    and so does the retention clean-up in ``alerts.check_fixtures``
+    (unconfirmed after 7 days; everyone, once the team's season is over).
 """
 
 from __future__ import annotations
@@ -182,3 +184,30 @@ def confirmed_subscribers(slug: str) -> list[sqlite3.Row]:
 def delete_subscription(sub_id: int) -> None:
     with get_db() as conn:
         conn.execute("DELETE FROM subscriptions WHERE id = ?", (sub_id,))
+
+
+def delete_all_for_email(email: str) -> int:
+    """Remove every subscription for ``email``; returns how many there were."""
+    with get_db() as conn:
+        return conn.execute("DELETE FROM subscriptions WHERE email = ?", (email,)).rowcount
+
+
+def delete_team_subscriptions(slug: str) -> int:
+    with get_db() as conn:
+        return conn.execute("DELETE FROM subscriptions WHERE team_slug = ?", (slug,)).rowcount
+
+
+def purge_unconfirmed(created_before: datetime) -> int:
+    """Delete sign-ups never confirmed, created before ``created_before``."""
+    with get_db() as conn:
+        return conn.execute(
+            "DELETE FROM subscriptions WHERE confirmed_at IS NULL AND created_at < ?",
+            (_ts(created_before),),
+        ).rowcount
+
+
+def count_subscriptions_for_email(email: str) -> int:
+    row = get_db().execute(
+        "SELECT COUNT(*) FROM subscriptions WHERE email = ?", (email,)
+    ).fetchone()
+    return row[0]

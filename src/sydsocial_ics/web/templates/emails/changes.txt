@@ -12,5 +12,8 @@ a downloaded file, download it again from the page above.
 
 Please double-check on {{ team.url }} before you head to a game.
 
---
+You're getting this because you signed up for {{ team.name }} fixture alerts
+and confirmed by email.
 Stop these emails: {{ unsubscribe_url }}
+
+{% include "emails/_footer.txt" %}

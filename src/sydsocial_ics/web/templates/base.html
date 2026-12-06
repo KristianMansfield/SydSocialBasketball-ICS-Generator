@@ -14,9 +14,11 @@
     {% block content %}{% endblock %}
   </main>
   <footer class="site-footer">
-    An unofficial tool. Fixtures come from
-    <a href="https://sydneysocialbasketball.com.au">sydneysocialbasketball.com.au</a>;
+    An unofficial tool run by {{ operator_name }}, not by Sydney Social Basketball. Fixtures
+    come from <a href="https://sydneysocialbasketball.com.au">sydneysocialbasketball.com.au</a>;
     check there if in doubt.
+    <a href="{{ url_for('web.privacy') }}">Privacy</a> ·
+    <a href="mailto:{{ contact_email }}">Contact</a>
   </footer>
   {% block scripts %}{% endblock %}
 </body>

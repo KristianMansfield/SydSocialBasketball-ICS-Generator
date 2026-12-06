@@ -26,6 +26,11 @@ log = logging.getLogger(__name__)
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 RESEND_AFTER = timedelta(hours=1)  # per email + team
 DAILY_CONFIRMATION_LIMIT = 5  # per email, across all teams
+# Retention (docs/compliance.md): unconfirmed sign-ups are deleted once their
+# confirmation link has expired, and everyone's subscription to a team is
+# deleted this long after its last game.
+UNCONFIRMED_RETENTION = timedelta(days=7)
+SEASON_OVER_AFTER = timedelta(days=14)
 
 
 def normalise_email(raw: str) -> str | None:
@@ -75,6 +80,7 @@ def request_alerts(email: str, team: Team) -> None:
         team=team,
         confirm_url=external_url("web.confirm", token=token),
         team_page_url=external_url("web.team", slug=team.slug),
+        privacy_url=external_url("web.privacy"),
     )
     send_email(email, f"Confirm fixture alerts for {team.name}", body)
     db.mark_confirmation_sent(sub_id)
@@ -112,12 +118,22 @@ def check_fixtures(now: datetime | None = None) -> int:
 
     Returns the number of alert emails sent.
     """
+    now = now or db.now()
+    purged = db.purge_unconfirmed(now - UNCONFIRMED_RETENTION)
+    if purged:
+        log.info("Deleted %d unconfirmed sign-up(s)", purged)
+
     sent = 0
     for slug in db.followed_team_slugs():
         try:
             fresh = get_team(slug, refresh=True)
         except (TeamNotFound, SiteUnavailable) as exc:
             log.warning("Skipping %s: could not fetch it (%s)", slug, exc)
+            continue
+
+        if season_over(fresh, now):
+            removed = db.delete_team_subscriptions(slug)
+            log.info("%s: season over; deleted %d subscription(s)", slug, removed)
             continue
 
         previous = db.baseline(slug)
@@ -144,6 +160,11 @@ def check_fixtures(now: datetime | None = None) -> int:
     return sent
 
 
+def season_over(team: Team, now: datetime) -> bool:
+    """True once a team's last listed game is more than SEASON_OVER_AFTER ago."""
+    return bool(team.games) and max(g.start for g in team.games) < now - SEASON_OVER_AFTER
+
+
 def _send_changes(sub, team: Team, changes: list[FixtureChange]) -> None:
     unsubscribe_url = external_url(
         "web.unsubscribe", token=tokens.make_token(tokens.UNSUBSCRIBE, sub["id"], sub["email"])
@@ -154,6 +175,7 @@ def _send_changes(sub, team: Team, changes: list[FixtureChange]) -> None:
         changes=changes,
         team_page_url=external_url("web.team", slug=team.slug),
         unsubscribe_url=unsubscribe_url,
+        privacy_url=external_url("web.privacy"),
     )
     subject = f"{team.name}: fixture changed"
     send_email(sub["email"], subject, body, unsubscribe_url=unsubscribe_url)
@@ -162,6 +184,9 @@ def _send_changes(sub, team: Team, changes: list[FixtureChange]) -> None:
 @click.command("check-fixtures")
 @with_appcontext
 def check_fixtures_command() -> None:
-    """Email subscribers about fixture changes. Run this from cron."""
+    """Email subscribers about fixture changes, and delete expired data.
+
+    Run this from cron (or the scheduler container).
+    """
     sent = check_fixtures()
     click.echo(f"Sent {sent} alert email(s).")

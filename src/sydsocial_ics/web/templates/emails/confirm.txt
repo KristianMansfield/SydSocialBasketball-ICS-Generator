@@ -7,7 +7,12 @@ To start getting alerts, open this link and press the button:
 
 {{ confirm_url }}
 
-The link works for 7 days. If you didn't ask for this, ignore this email and
-you won't hear from us again.
+The link works for 7 days. If you didn't ask for this, ignore this email:
+you won't hear from us again, and your address is deleted after 7 days.
+
+Alerts stop by themselves two weeks after the team's last game of the
+season, and every alert has a link to stop them sooner.
 
 Fixture: {{ team_page_url }}
+
+{% include "emails/_footer.txt" %}

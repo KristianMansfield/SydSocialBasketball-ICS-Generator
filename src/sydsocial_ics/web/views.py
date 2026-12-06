@@ -118,7 +118,8 @@ def confirm(token: str):
 
 @bp.route("/unsubscribe/<token>", methods=["GET", "POST"])
 def unsubscribe(token: str):
-    # POST does the work (also used by mail apps' one-click unsubscribe).
+    # GET only asks; POST does the work. Mail apps' one-click unsubscribe
+    # (RFC 8058) POSTs without a scope, which stops just this team.
     if tokens.read_token(tokens.UNSUBSCRIBE, token) is None:
         return _invalid_link()
     sub = alerts.subscription_for_token(tokens.UNSUBSCRIBE, token)
@@ -128,18 +129,24 @@ def unsubscribe(token: str):
         )
     team = _team_or_slug(sub["team_slug"])
     if request.method == "POST":
-        db.delete_subscription(sub["id"])
-        return render_template(
-            "message.html",
-            title="Unsubscribed",
-            message=f"{sub['email']} won't get any more alerts for {team['name']}.",
-        )
+        if request.form.get("scope") == "all":
+            db.delete_all_for_email(sub["email"])
+            message = f"{sub['email']} won't get any more alerts for any team."
+        else:
+            db.delete_subscription(sub["id"])
+            message = f"{sub['email']} won't get any more alerts for {team['name']}."
+        return render_template("message.html", title="Unsubscribed", message=message)
     return render_template(
-        "message.html",
-        title="Stop fixture alerts?",
-        message=f"Stop emailing {sub['email']} about the fixture for {team['name']}?",
-        button="Unsubscribe",
+        "unsubscribe.html",
+        email=sub["email"],
+        team_name=team["name"],
+        other_teams=db.count_subscriptions_for_email(sub["email"]) - 1,
     )
+
+
+@bp.get("/privacy")
+def privacy():
+    return render_template("privacy.html")
 
 
 def _invalid_link():

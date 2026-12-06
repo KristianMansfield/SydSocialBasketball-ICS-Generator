@@ -47,6 +47,8 @@ def app(tmp_path, site):
         "SECRET_KEY": "test",
         "DATABASE": str(tmp_path / "test.sqlite3"),
         "PUBLIC_URL": "https://fixtures.example",
+        "OPERATOR_NAME": "Test Operator",
+        "CONTACT_EMAIL": "contact@fixtures.example",
     })
 
 
@@ -299,7 +301,9 @@ def test_unsubscribe(client, app, site, current_team):
     subscribe_and_confirm(client, app)
     path = unsubscribe_path(app, site, current_team, client)
 
-    assert b"Unsubscribe" in client.get(path).data
+    page = client.get(path).data
+    assert b"Stop alerts for Short Kings" in page
+    assert b"all 2 teams" not in page  # only one team to stop
     with app.app_context():
         assert db.find_subscription("me@example.com", SLUG) is not None  # GET changes nothing
 
@@ -325,3 +329,90 @@ def test_secret_key_required_outside_debug(tmp_path, monkeypatch):
     monkeypatch.delenv("FLASK_SECRET_KEY", raising=False)
     with pytest.raises(RuntimeError, match="FLASK_SECRET_KEY"):
         create_app({"DATABASE": str(tmp_path / "x.sqlite3")})
+
+
+@pytest.fixture
+def other_team(site, current_team):
+    """A second team whose season is also in progress."""
+    team = replace(current_team, name="Other Team", slug="other-team-2")
+    site.teams[team.slug] = team
+    return team
+
+
+def test_unsubscribe_from_all_teams(client, app, site, current_team, other_team):
+    subscribe_and_confirm(client, app)
+    client.post(f"/team/{other_team.slug}/alerts", data={"email": "me@example.com"})
+    with app.app_context():
+        (confirm_path,) = links(outbox()[-1], "/confirm")
+    client.post(confirm_path)
+
+    path = unsubscribe_path(app, site, current_team, client)
+    assert b"Stop alerts for all 2 teams" in client.get(path).data
+    client.post(path, data={"scope": "all"})
+    with app.app_context():
+        assert db.count_subscriptions_for_email("me@example.com") == 0
+
+
+def test_one_click_unsubscribe_stops_only_that_team(client, app, site, current_team, other_team):
+    subscribe_and_confirm(client, app)
+    client.post(f"/team/{other_team.slug}/alerts", data={"email": "me@example.com"})
+    path = unsubscribe_path(app, site, current_team, client)
+    client.post(path, data={"List-Unsubscribe": "One-Click"})
+    with app.app_context():
+        assert db.find_subscription("me@example.com", SLUG) is None
+        assert db.find_subscription("me@example.com", other_team.slug) is not None
+
+
+# --- legal and retention -----------------------------------------------------
+
+
+def test_emails_identify_sender_and_reason(client, app, site, current_team):
+    subscribe_and_confirm(client, app)
+    with app.app_context():
+        confirmation = outbox()[0].get_content()
+    assert "Sent by Test Operator (contact@fixtures.example)" in confirmation
+    assert "https://fixtures.example/privacy" in confirmation
+
+    move_round_3(site, current_team)
+    with app.app_context():
+        outbox().clear()
+        check_fixtures(now=BEFORE_SEASON)
+        alert = outbox()[0].get_content()
+    assert "Sent by Test Operator" in alert
+    assert "because you signed up" in alert
+    assert "Stop these emails: https://fixtures.example/unsubscribe/" in alert
+
+
+def test_privacy_page_and_footer(client):
+    page = client.get("/privacy").data.decode()
+    assert "Test Operator" in page
+    assert "deleted after 7 days" in page
+    assert 'href="/privacy"' in client.get("/").data.decode()
+
+
+def test_unconfirmed_signups_are_purged_after_a_week(client, app):
+    client.post(f"/team/{SLUG}/alerts", data={"email": "pending@example.com"})
+    with app.app_context():
+        check_fixtures(now=db.now() + timedelta(days=6))
+        assert db.find_subscription("pending@example.com", SLUG) is not None
+        check_fixtures(now=db.now() + timedelta(days=8))
+        assert db.find_subscription("pending@example.com", SLUG) is None
+
+
+def test_subscriptions_deleted_when_season_is_over(client, app, current_team):
+    subscribe_and_confirm(client, app)
+    last_game = max(g.start for g in current_team.games)
+    with app.app_context():
+        check_fixtures(now=last_game + timedelta(days=13))
+        assert db.count_confirmed(SLUG) == 1
+        check_fixtures(now=last_game + timedelta(days=15))
+        assert db.count_confirmed(SLUG) == 0
+
+
+def test_operator_name_required_to_send_real_email(tmp_path):
+    with pytest.raises(RuntimeError, match="FLASK_OPERATOR_NAME"):
+        create_app({
+            "SECRET_KEY": "x",
+            "DATABASE": str(tmp_path / "x.sqlite3"),
+            "MAIL_SERVER": "smtp.example.com",
+        })

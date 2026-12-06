@@ -60,7 +60,8 @@ src/sydsocial_ics/
 | GET | `/team/<slug>.ics` | The calendar feed. Calendar apps subscribe to this URL. `?download=1` sends it as a file download. |
 | GET, POST | `/team/<slug>/alerts` | The email sign-up form (also used when JavaScript is off) |
 | GET, POST | `/confirm/<token>` | GET asks "Yes, send me alerts?"; POST confirms |
-| GET, POST | `/unsubscribe/<token>` | GET asks; POST unsubscribes (also the one-click target for mail apps) |
+| GET, POST | `/unsubscribe/<token>` | GET asks (this team, or all teams for that address); POST unsubscribes. Also the one-click target for mail apps, which stops just that team. |
+| GET | `/privacy` | What is stored, why, for how long, and how to get it deleted |
 
 A slug is the last part of a team page URL, e.g. `short-kings-13`. Only
 `sydneysocialbasketball.com.au` team pages are ever fetched.
@@ -84,8 +85,13 @@ standalone `/team/<slug>/alerts` page instead.
    compares it with the baseline. If a game that hasn't been played yet was added, removed
    or moved (time, court or opponent), each confirmed subscriber gets one email listing the
    changes. The fresh fixture becomes the new baseline.
-4. Every alert has an unsubscribe link and a `List-Unsubscribe` header. Unsubscribing
-   deletes the row.
+4. Every alert has an unsubscribe link and a `List-Unsubscribe` header, says who sent it,
+   and why the person is getting it. Unsubscribing deletes the row, for one team or for all
+   of that address's teams.
+5. Each `check-fixtures` run also deletes unconfirmed sign-ups older than 7 days, and every
+   subscription for a team whose last game was more than 14 days ago.
+
+Consent, privacy and retention are covered in [compliance.md](compliance.md).
 
 Limits on sign-ups: no second confirmation email for the same address and team within an
 hour, at most 5 confirmation emails per address per day, and a honeypot field for bots.
@@ -97,7 +103,15 @@ SQLite, at `instance/sydsocial.sqlite3` by default:
 - `teams`: the latest fetch of each team someone has viewed (a cache, reused for
   `CACHE_MINUTES`), plus the baseline used for change alerts.
 - `subscriptions`: email, team slug, when it was created, when the confirmation was sent,
-  and when it was confirmed. Nothing else is stored about people.
+  and when it was confirmed. Nothing else is stored about people, and rows are deleted on
+  the schedule in [compliance.md](compliance.md#retention).
+
+To handle an access or deletion request for an address:
+
+```sh
+sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions where email = 'them@example.com'"
+sqlite3 instance/sydsocial.sqlite3 "delete from subscriptions where email = 'them@example.com'"
+```
 
 To see who is subscribed: `sqlite3 instance/sydsocial.sqlite3 "select * from subscriptions"`.
 
@@ -116,6 +130,8 @@ Settings are environment variables prefixed with `FLASK_`:
 | `FLASK_MAIL_SECURITY` | `starttls` | `starttls`, `ssl` (usually port 465) or `none` |
 | `FLASK_MAIL_USERNAME` / `FLASK_MAIL_PASSWORD` | (unset) | SMTP login |
 | `FLASK_MAIL_FROM` | `Sydney Social fixtures <fixtures@localhost>` | The From address |
+| `FLASK_OPERATOR_NAME` | (unset) | Your name or organisation, shown in every email and page footer. **Required** once `MAIL_SERVER` is set. |
+| `FLASK_CONTACT_EMAIL` | the `MAIL_FROM` address | Where people can reach you, shown alongside it |
 
 ## Deploying
 
@@ -150,7 +166,7 @@ Not set up yet. What a deployment needs:
   are ever added.
 - **One team per feed.** A combined feed for several teams (e.g. everything you play in)
   would be a natural addition; `build_calendar()` already supports it.
-- **A privacy note** saying what is stored and why should be on the site before it is
-  shared widely.
+- **Bounces aren't handled.** Addresses that hard-bounce should be removed; most SMTP
+  providers can report them by webhook.
 - The download prompt (`team.js`) has not been exercised by automated browser tests. The
   server side is covered by `tests/test_web.py`.

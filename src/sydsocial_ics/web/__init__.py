@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import secrets
+from email.utils import parseaddr
 from pathlib import Path
 from typing import Any
 
@@ -35,6 +36,11 @@ DEFAULTS: dict[str, Any] = {
     "MAIL_USERNAME": None,
     "MAIL_PASSWORD": None,
     "MAIL_FROM": "Sydney Social fixtures <fixtures@localhost>",
+    # Who runs the site and how to reach them. Shown in every email and page
+    # footer: Australia's Spam Act expects messages to identify the sender and
+    # how to contact them. CONTACT_EMAIL defaults to the MAIL_FROM address.
+    "OPERATOR_NAME": None,
+    "CONTACT_EMAIL": None,
 }
 
 
@@ -83,6 +89,21 @@ def create_app(config: dict[str, Any] | None = None) -> Flask:
             )
         log.warning("No SECRET_KEY set; using a random one. Emailed links break on restart.")
         app.config["SECRET_KEY"] = secrets.token_urlsafe(32)
+
+    if not app.config["CONTACT_EMAIL"]:
+        app.config["CONTACT_EMAIL"] = parseaddr(app.config["MAIL_FROM"])[1]
+    if app.config["MAIL_SERVER"] and not app.config["OPERATOR_NAME"]:
+        raise RuntimeError(
+            "Set FLASK_OPERATOR_NAME (your name or organisation) before sending real email: "
+            "every message has to say who sent it."
+        )
+
+    @app.context_processor
+    def operator() -> dict[str, Any]:
+        return {
+            "operator_name": app.config["OPERATOR_NAME"] or "the site's operator",
+            "contact_email": app.config["CONTACT_EMAIL"],
+        }
 
     app.url_map.converters["slug"] = SlugConverter
     app.jinja_env.filters["when"] = format_start

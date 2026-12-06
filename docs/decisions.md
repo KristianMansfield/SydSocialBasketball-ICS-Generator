@@ -87,3 +87,13 @@ a `webcal://` link (which opens the system calendar app) and the plain `https://
 copy, because Proton Calendar and Google Calendar ask for the URL to be pasted in. The
 events' stable UIDs (from the refactor) are what let a subscribed calendar move an event
 when a game is rescheduled rather than duplicating it.
+
+## 11. Identify the sender, minimise and expire data
+
+Every page and email names the operator and gives a contact address, and the app won't
+start with a real mail server but no `OPERATOR_NAME`: identifying the sender is one of the
+Spam Act's three rules, so it shouldn't be possible to forget it. Data is deleted as soon as
+it stops being useful: unconfirmed sign-ups after 7 days, everything for a team 14 days
+after its season ends. Season-end deletion also keeps the list from quietly growing with
+people who no longer play. The unsubscribe page offers "all teams" as well as "this team",
+because one person may follow several teams. Details are in [compliance.md](compliance.md).

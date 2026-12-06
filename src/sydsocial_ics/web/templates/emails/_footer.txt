@@ -1,0 +1,4 @@
+--
+Sent by {{ operator_name }} ({{ contact_email }}), who runs this unofficial
+fixture alert service. It is not run by Sydney Social Basketball.
+Privacy: {{ privacy_url }}
