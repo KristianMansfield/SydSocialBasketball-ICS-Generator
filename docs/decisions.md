@@ -153,3 +153,16 @@ need permission to run or reuse it. The repository can stay public to read. Vers
 already published under MIT stay MIT for whoever has them; that can't be undone, which is
 why the history was checked before publishing new commits. The package is marked
 `Private :: Do Not Upload` so it can't be published to PyPI by accident.
+
+## 15. Also support nginx running in Docker
+
+The operator's droplet already runs nginx in a Compose project (with WordPress and a certbot
+container). Rather than fold this app into that project, the two stay separate Compose
+projects and share an external `proxy` network, so each can be updated and restarted on
+its own. `compose.proxy.yaml` adds the network (selected with `COMPOSE_FILE` in `.env`), and
+`deploy/nginx/docker/` holds the server blocks.
+
+nginx resolves the app through Docker's DNS on each request (`resolver 127.0.0.11` and a
+variable in `proxy_pass`), not once at startup. Otherwise a stopped fixture container
+would stop nginx from starting, taking every other site on the droplet down with it.
+The site uses its own certificate, so issuing or renewing it can't disturb the main site's.

@@ -95,6 +95,71 @@ The nginx site also:
 - **Hides `/healthz`** from the public.
 - **Caps request bodies** at 16 KB.
 
+## nginx in Docker
+
+If nginx already runs in Docker, e.g. in a Compose project next to WordPress with a certbot
+container, use this setup instead of steps 2 (nginx and certbot) and 5. The two Compose
+projects stay separate and share one Docker network, `proxy`, which nginx uses to reach the
+app as `sydsocial-web:8000`.
+
+The pieces:
+
+- **[compose.proxy.yaml](../compose.proxy.yaml)** puts the app's `web` container on the
+  `proxy` network.
+- **[deploy/nginx/docker/](../deploy/nginx/docker/)** has two files for nginx's `conf.d`:
+  - `sydsocial-ics-http.conf`: port 80, the ACME challenge, and the HTTPS redirect;
+  - `sydsocial-ics-https.conf`: the site itself. Add it only once the certificate exists.
+- **The HTTPS file looks the app up per request** (`resolver 127.0.0.11` and a variable
+  `proxy_pass`). If the fixture app is stopped, nginx still starts and your other sites keep
+  working; this site returns `502` until the app is back.
+
+Steps, using `fixtures.example.com` for your subdomain and `~/website` for the other Compose
+project (adjust both):
+
+1. **DNS:** add an A record for the subdomain pointing at the droplet.
+2. **Shared network** (once): `sudo docker network create proxy`
+3. **nginx's Compose file:** add the network to the nginx service and declare it as external:
+   ```yaml
+   services:
+     webserver:
+       networks:
+         - app-network
+         - proxy
+   networks:
+     app-network:
+       driver: bridge
+     proxy:
+       external: true
+   ```
+   Then `cd ~/website && sudo docker compose up -d`. This recreates the nginx container,
+   with a few seconds of downtime.
+4. **This app:** set `.env` as in step 3 of the main guide, plus
+   `COMPOSE_FILE=compose.yaml:compose.proxy.yaml` and
+   `FLASK_PUBLIC_URL=https://fixtures.example.com`, then `sudo docker compose up -d --build`.
+5. **Port 80 config:** copy `deploy/nginx/docker/sydsocial-ics-http.conf` into nginx's
+   `conf.d` folder (for example `~/website/nginx-conf/`) and replace `fixtures.example.com`.
+   The webroot in it (`/var/www/html`) must be the one your certbot container writes to.
+   Reload nginx:
+   ```sh
+   cd ~/website
+   sudo docker compose exec webserver nginx -t
+   sudo docker compose exec webserver nginx -s reload
+   ```
+6. **Certificate**, with the existing certbot container (a separate certificate, so the main
+   site's is untouched):
+   ```sh
+   sudo docker compose run --rm certbot certonly --webroot --webroot-path=/var/www/html \
+     --email you@example.com --agree-tos --no-eff-email -d fixtures.example.com
+   ```
+7. **HTTPS config:** copy `deploy/nginx/docker/sydsocial-ics-https.conf` into the same
+   folder, replace `fixtures.example.com`, then run `nginx -t` and reload as in step 5.
+8. Continue with [Check it end to end](#6-check-it-end-to-end).
+
+Renewal: `certbot renew` renews every certificate in the shared volume, so whatever already
+renews the main site (e.g. a cron job running `docker compose run --rm certbot renew` and
+then reloading nginx) covers this one too. With `certonly ... -d yoursite` as the certbot
+service's only command, nothing renews automatically, for this certificate or the main one.
+
 ## 6. Check it end to end
 
 1. Open `https://YOUR.DOMAIN`, paste a team link, download the `.ics`.

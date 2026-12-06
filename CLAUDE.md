@@ -31,7 +31,11 @@ docker compose up -d --build              # production-like stack (needs .env, s
 - `tests/`: `fixtures/` holds trimmed copies of real team pages; `test_web.py` uses a
   `FakeSite` instead of the network
 - `docs/`: `web-app.md`, `deployment.md`, `compliance.md`, `decisions.md`
-- `Dockerfile`, `compose.yaml`, `.env.example`, `deploy/nginx/`
+- `Dockerfile`, `compose.yaml`, `.env.example`. nginx config comes in two flavours:
+  - nginx on the host: `deploy/nginx/sydsocial-ics.conf`;
+  - nginx in another Compose project: `compose.proxy.yaml` plus `deploy/nginx/docker/`.
+
+  Keep them in step.
 
 ## Rules that are easy to break
 

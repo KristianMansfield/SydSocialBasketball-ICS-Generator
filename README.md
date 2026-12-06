@@ -84,7 +84,7 @@ src/sydsocial_ics/
 deploy/        nginx site config
 docs/          web app, deployment and compliance guides, design decisions
 tests/         pytest suite, run against saved copies of real team pages
-Dockerfile, compose.yaml, .env.example   the Docker service
+Dockerfile, compose*.yaml, .env.example  the Docker service
 ```
 
 ## Development
